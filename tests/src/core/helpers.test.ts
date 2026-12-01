@@ -288,28 +288,22 @@ describe('the measure law — a measure answers the byte-side size without produ
 		}
 	})
 
-	for (const row of UTF8_MEASURES) {
-		it(`measures ${JSON.stringify(row.text)} in the UTF-8 face — ${row.reason}`, () => {
-			expect(measureUTF8(row.text)).toBe(row.length)
-			expect(measureUTF8(row.text)).toBe(encodeUTF8(row.text)?.length)
-		})
-	}
+	it.for(UTF8_MEASURES)('measures $text in the UTF-8 face — $reason', (row) => {
+		expect(measureUTF8(row.text)).toBe(row.length)
+		expect(measureUTF8(row.text)).toBe(encodeUTF8(row.text)?.length)
+	})
 
-	for (const row of MEASURES) {
-		it(`measures ${JSON.stringify(row.text)} in both Base64 faces — ${row.reason}`, () => {
-			expect(measureBase64(row.text)).toBe(row.standard)
-			expect(measureBase64URL(row.text)).toBe(row.url)
-			expect(measureBase64(row.text)).toBe(decodeBase64(row.text)?.length)
-			expect(measureBase64URL(row.text)).toBe(decodeBase64URL(row.text)?.length)
-		})
-	}
+	it.for(MEASURES)('measures $text in both Base64 faces — $reason', (row) => {
+		expect(measureBase64(row.text)).toBe(row.standard)
+		expect(measureBase64URL(row.text)).toBe(row.url)
+		expect(measureBase64(row.text)).toBe(decodeBase64(row.text)?.length)
+		expect(measureBase64URL(row.text)).toBe(decodeBase64URL(row.text)?.length)
+	})
 
-	for (const row of HEX_MEASURES) {
-		it(`measures ${JSON.stringify(row.text)} in the hex face — ${row.reason}`, () => {
-			expect(measureHex(row.text)).toBe(row.length)
-			expect(measureHex(row.text)).toBe(decodeHex(row.text)?.length)
-		})
-	}
+	it.for(HEX_MEASURES)('measures $text in the hex face — $reason', (row) => {
+		expect(measureHex(row.text)).toBe(row.length)
+		expect(measureHex(row.text)).toBe(decodeHex(row.text)?.length)
+	})
 
 	// The membership ruling the guide states for the charsets that ship no measure. Each encoder named
 	// here writes a fixed number of bytes per code unit, so the wire size is `text.length`
@@ -337,16 +331,14 @@ describe('the measure law — a measure answers the byte-side size without produ
 })
 
 describe('named vectors', () => {
-	for (const vector of VECTORS) {
-		it(`spells ${vector.name} in both faces`, () => {
-			const bytes = new Uint8Array(vector.bytes)
+	it.for(VECTORS)('spells $name in both faces', (vector) => {
+		const bytes = new Uint8Array(vector.bytes)
 
-			expect(encodeBase64(bytes)).toBe(vector.standard)
-			expect(encodeBase64URL(bytes)).toBe(vector.url)
-			expect(decodeBase64(vector.standard)).toStrictEqual(bytes)
-			expect(decodeBase64URL(vector.url)).toStrictEqual(bytes)
-		})
-	}
+		expect(encodeBase64(bytes)).toBe(vector.standard)
+		expect(encodeBase64URL(bytes)).toBe(vector.url)
+		expect(decodeBase64(vector.standard)).toStrictEqual(bytes)
+		expect(decodeBase64URL(vector.url)).toStrictEqual(bytes)
+	})
 })
 
 describe('the alphabets', () => {
@@ -574,57 +566,45 @@ describe('the canonical-form law — re-encoding admitted bytes returns the byte
 })
 
 describe('the strict refusals — each charset door, pinned', () => {
-	for (const row of UTF8_REFUSALS) {
-		it(`refuses ${JSON.stringify(row.bytes)} on the UTF-8 face — ${row.reason}`, () => {
-			const bytes = new Uint8Array(row.bytes)
+	it.for(UTF8_REFUSALS)('refuses $bytes on the UTF-8 face — $reason', (row) => {
+		const bytes = new Uint8Array(row.bytes)
 
-			expect(decodeUTF8(bytes)).toBeUndefined()
-			expect(isUTF8(bytes)).toBe(false)
-		})
-	}
+		expect(decodeUTF8(bytes)).toBeUndefined()
+		expect(isUTF8(bytes)).toBe(false)
+	})
 
-	for (const row of UTF16_REFUSALS) {
-		it(`refuses ${JSON.stringify(row.bytes)} on the UTF-16LE face — ${row.reason}`, () => {
-			const bytes = new Uint8Array(row.bytes)
+	it.for(UTF16_REFUSALS)('refuses $bytes on the UTF-16LE face — $reason', (row) => {
+		const bytes = new Uint8Array(row.bytes)
 
-			expect(decodeUTF16LE(bytes)).toBeUndefined()
-			expect(isUTF16LE(bytes)).toBe(false)
-		})
-	}
+		expect(decodeUTF16LE(bytes)).toBeUndefined()
+		expect(isUTF16LE(bytes)).toBe(false)
+	})
 
-	for (const value of WINDOWS_1252_UNDEFINED) {
-		it(`refuses the undefined Windows-1252 slot 0x${value.toString(16)}`, () => {
-			const bytes = new Uint8Array([value])
+	it.for(WINDOWS_1252_UNDEFINED)('refuses the undefined Windows-1252 slot %i', (value) => {
+		const bytes = new Uint8Array([value])
 
-			expect(decodeWindows1252(bytes)).toBeUndefined()
-			expect(isWindows1252(bytes)).toBe(false)
-			// The WHATWG index maps this slot to its own C1 control, so the platform oracle admits
-			// exactly what this coding refuses. That divergence is the reason the oracle sweep runs
-			// over the defined bytes alone.
-			expect(WINDOWS_1252_OCTETS[value]).toBe(String.fromCharCode(value))
-		})
-	}
+		expect(decodeWindows1252(bytes)).toBeUndefined()
+		expect(isWindows1252(bytes)).toBe(false)
+		// The WHATWG index maps this slot to its own C1 control, so the platform oracle admits
+		// exactly what this coding refuses. That divergence is the reason the oracle sweep runs
+		// over the defined bytes alone.
+		expect(WINDOWS_1252_OCTETS[value]).toBe(String.fromCharCode(value))
+	})
 
-	for (const row of LATIN1_REFUSALS) {
-		it(`refuses ${JSON.stringify(row.text)} on the Latin-1 face — ${row.reason}`, () => {
-			expect(encodeLatin1(row.text)).toBeUndefined()
-			expect(isLatin1(row.text)).toBe(false)
-		})
-	}
+	it.for(LATIN1_REFUSALS)('refuses $text on the Latin-1 face — $reason', (row) => {
+		expect(encodeLatin1(row.text)).toBeUndefined()
+		expect(isLatin1(row.text)).toBe(false)
+	})
 
-	for (const row of WINDOWS_1252_REFUSALS) {
-		it(`refuses ${JSON.stringify(row.text)} on the Windows-1252 face — ${row.reason}`, () => {
-			expect(encodeWindows1252(row.text)).toBeUndefined()
-		})
-	}
+	it.for(WINDOWS_1252_REFUSALS)('refuses $text on the Windows-1252 face — $reason', (row) => {
+		expect(encodeWindows1252(row.text)).toBeUndefined()
+	})
 
-	for (const row of ILL_FORMED) {
-		it(`refuses ${JSON.stringify(row.text)} on both text sides — ${row.reason}`, () => {
-			expect(row.text.isWellFormed()).toBe(false)
-			expect(encodeUTF8(row.text)).toBeUndefined()
-			expect(encodeUTF16LE(row.text)).toBeUndefined()
-		})
-	}
+	it.for(ILL_FORMED)('refuses $text on both text sides — $reason', (row) => {
+		expect(row.text.isWellFormed()).toBe(false)
+		expect(encodeUTF8(row.text)).toBeUndefined()
+		expect(encodeUTF16LE(row.text)).toBeUndefined()
+	})
 
 	it('refuses every C1 control on the Windows-1252 text side', () => {
 		const admitted = Array.from({ length: 0x20 }, (_, index) => index + 0x80).filter(
@@ -836,28 +816,22 @@ describe('the host decoder — decodeUTF8 answers what the shipped walk answered
 		expect(decodeUTF8(new Uint8Array([0x68, 0xef, 0xbb, 0xbf, 0x69]))).toBe(`h${BOM}i`)
 	})
 
-	for (const row of UTF8_KEPT) {
-		it(`keeps ${row.reason}`, () => {
-			expect(decodeUTF8(new Uint8Array(row.bytes))).toBe(row.text)
-			expect(decodeUTF8(new Uint8Array([0x68, ...row.bytes, 0x69]))).toBe(`h${row.text}i`)
-		})
-	}
+	it.for(UTF8_KEPT)('keeps $reason', (row) => {
+		expect(decodeUTF8(new Uint8Array(row.bytes))).toBe(row.text)
+		expect(decodeUTF8(new Uint8Array([0x68, ...row.bytes, 0x69]))).toBe(`h${row.text}i`)
+	})
 
-	for (const row of UTF8_EDGE_PAIRS) {
-		it(`admits and refuses either side of the ${row.reason} edge`, () => {
-			expect(decodeUTF8(new Uint8Array(row.admitted))).toBe(row.text)
-			expect(decodeUTF8(new Uint8Array(row.refused))).toBeUndefined()
-			expect(decodeUTF8Oracle(new Uint8Array(row.admitted))).toBe(row.text)
-			expect(decodeUTF8Oracle(new Uint8Array(row.refused))).toBeUndefined()
-		})
-	}
+	it.for(UTF8_EDGE_PAIRS)('admits and refuses either side of the $reason edge', (row) => {
+		expect(decodeUTF8(new Uint8Array(row.admitted))).toBe(row.text)
+		expect(decodeUTF8(new Uint8Array(row.refused))).toBeUndefined()
+		expect(decodeUTF8Oracle(new Uint8Array(row.admitted))).toBe(row.text)
+		expect(decodeUTF8Oracle(new Uint8Array(row.refused))).toBeUndefined()
+	})
 
-	for (const row of UTF8_TRUNCATIONS) {
-		it(`refuses ${row.reason} at the buffer's end`, () => {
-			expect(decodeUTF8(new Uint8Array(row.bytes))).toBeUndefined()
-			expect(decodeUTF8(new Uint8Array(row.bytes.slice(0, 1)))).toBe('h')
-		})
-	}
+	it.for(UTF8_TRUNCATIONS)("refuses $reason at the buffer's end", (row) => {
+		expect(decodeUTF8(new Uint8Array(row.bytes))).toBeUndefined()
+		expect(decodeUTF8(new Uint8Array(row.bytes.slice(0, 1)))).toBe('h')
+	})
 
 	it('decodes a subarray at a nonzero byteOffset from its own bytes alone', () => {
 		const buffer = new Uint8Array([0xe2, 0x82, 0xac, 0x68, 0x69, 0xe2, 0x82])
@@ -902,13 +876,14 @@ describe('the host decoder — decodeUTF8 answers what the shipped walk answered
 		expect(bytes).toHaveLength(4)
 	})
 
-	for (const row of createEmptiedViews([0x68, 0xe2, 0x82, 0xac])) {
-		it(`answers the empty text for ${row.reason}`, () => {
+	it.for(createEmptiedViews([0x68, 0xe2, 0x82, 0xac]))(
+		'answers the empty text for $reason',
+		(row) => {
 			expect(row.view).toHaveLength(0)
 			expect(decodeUTF8(row.view)).toBe('')
 			expect(isUTF8(row.view)).toBe(true)
-		})
-	}
+		},
+	)
 
 	it('answers a refused call and then an accepted call on the same module instance', () => {
 		expect(decodeUTF8(new Uint8Array([0xe2, 0x82]))).toBeUndefined()

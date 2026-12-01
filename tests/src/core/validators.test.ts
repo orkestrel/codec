@@ -30,25 +30,21 @@ import {
 } from '../../setup.js'
 
 describe('the iff law — each guard names exactly what its decoder accepts', () => {
-	for (const row of MEMBERSHIP) {
-		it(`answers the declared membership for ${JSON.stringify(row.text)} — ${row.reason}`, () => {
-			expect(isBase64(row.text)).toBe(row.standard)
-			expect(isBase64URL(row.text)).toBe(row.url)
-			expect(decodeBase64(row.text) !== undefined).toBe(row.standard)
-			expect(decodeBase64URL(row.text) !== undefined).toBe(row.url)
-		})
-	}
+	it.for(MEMBERSHIP)('answers the declared membership for $text — $reason', (row) => {
+		expect(isBase64(row.text)).toBe(row.standard)
+		expect(isBase64URL(row.text)).toBe(row.url)
+		expect(decodeBase64(row.text) !== undefined).toBe(row.standard)
+		expect(decodeBase64URL(row.text) !== undefined).toBe(row.url)
+	})
 })
 
 describe('the iff law — isHex names exactly what decodeHex accepts', () => {
-	for (const row of HEX_MEMBERSHIP) {
-		it(`answers the declared membership for ${JSON.stringify(row.text)} — ${row.reason}`, () => {
-			const expected = row.bytes === undefined ? undefined : new Uint8Array(row.bytes)
+	it.for(HEX_MEMBERSHIP)('answers the declared membership for $text — $reason', (row) => {
+		const expected = row.bytes === undefined ? undefined : new Uint8Array(row.bytes)
 
-			expect(isHex(row.text)).toBe(row.bytes !== undefined)
-			expect(decodeHex(row.text)).toStrictEqual(expected)
-		})
-	}
+		expect(isHex(row.text)).toBe(row.bytes !== undefined)
+		expect(decodeHex(row.text)).toStrictEqual(expected)
+	})
 })
 
 describe('the iff law — each charset guard names exactly what its partial direction accepts', () => {
