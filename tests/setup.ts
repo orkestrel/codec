@@ -367,17 +367,18 @@ export const WIDE_TEXTS: readonly string[] = Array.from(
 	)
 
 /**
- * Carries every text that holds one code unit from U+0000 to U+007F that no Base64, base64url, or
- * hex alphabet holds, at each position of each {@link WIDE_FRAMES} group, framed by valid
- * characters.
+ * Carries every text that holds one code unit from U+0000 to U+007F outside the hex alphabet, at
+ * each position of each {@link WIDE_FRAMES} group, framed by valid characters.
  *
- * Each of those units sits beside or between the ranges a walk classifies, so a range bound moved
- * by one admits a text the walk shipped in codec 0.0.14 refuses.
+ * The hex alphabet is the overlap of all three alphabets, so each face's sweep meets every ASCII
+ * unit outside its own alphabet, and a range bound moved by one admits a text the walk shipped in
+ * codec 0.0.14 refuses. A unit inside a face's alphabet reaches the oracle comparison like any
+ * other text.
  */
 export const ASCII_TEXTS: readonly string[] = Array.from({ length: 0x80 }, (_, unit) =>
 	String.fromCharCode(unit),
 )
-	.filter((character) => !(RFC_STANDARD + RFC_URL + HEX_ALPHABET).includes(character))
+	.filter((character) => !HEX_ALPHABET.includes(character))
 	.flatMap((character) =>
 		WIDE_FRAMES.flatMap(([before, group, after]) =>
 			Array.from(

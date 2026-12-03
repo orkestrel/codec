@@ -1429,6 +1429,20 @@ describe('the length reads — a face reads its caller length once', () => {
 		expect(decodeWindows1252(createGrowingBytes([0x68], counter))).toBe('h')
 		expect(counter.reads).toBe(1)
 	})
+
+	it('encodes a view whose own length grows on every read as Base64 after one read', () => {
+		const counter = new GrowingLength(1)
+
+		expect(encodeBase64(createGrowingBytes([0x68], counter))).toBe('aA==')
+		expect(counter.reads).toBe(1)
+	})
+
+	it('encodes a view whose own length grows on every read as base64url after one read', () => {
+		const counter = new GrowingLength(1)
+
+		expect(encodeBase64URL(createGrowingBytes([0x68], counter))).toBe('aA')
+		expect(counter.reads).toBe(1)
+	})
 })
 
 describe('the host decoder — decodeUTF16LE answers what the shipped walk answered', () => {

@@ -134,7 +134,7 @@ export const UTF8_ENCODER = new TextEncoder()
  * The fresh-process probe `tmp/probes/u5/fresh.ts` read it on 2026-12-03 on Node 22.23.4, 6 rounds
  * on the sequence fill (`tmp/lane/cu5-fresh-e.journal` and `tmp/lane/cu5-fresh-e2.journal`): the
  * walk reads 1.29 times the host encoder's speed at 43 code units, beyond the spread of 0.28, and
- * within the spread at every length from 44 to 128.
+ * within the spread at 44 to 48, 56, 64, 96, and 128.
  */
 export const UTF8_ENCODE_LIMIT = 43
 

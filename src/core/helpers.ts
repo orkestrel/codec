@@ -34,9 +34,10 @@ import {
  */
 export function encodeBase64(bytes: Uint8Array): string {
 	const alphabet = BASE64_ALPHABET
-	const rest = bytes.length % 3
-	const whole = bytes.length - rest
-	const codes = new Uint8Array(Math.ceil(bytes.length / 3) * 4)
+	const length = bytes.length
+	const rest = length % 3
+	const whole = length - rest
+	const codes = new Uint8Array(Math.ceil(length / 3) * 4)
 	let cursor = 0
 	for (let index = 0; index < whole; index += 3) {
 		const value =
@@ -231,9 +232,10 @@ export function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined 
  */
 export function encodeBase64URL(bytes: Uint8Array): string {
 	const alphabet = BASE64_URL_ALPHABET
-	const rest = bytes.length % 3
-	const whole = bytes.length - rest
-	const codes = new Uint8Array(Math.floor(bytes.length / 3) * 4 + (rest === 0 ? 0 : rest + 1))
+	const length = bytes.length
+	const rest = length % 3
+	const whole = length - rest
+	const codes = new Uint8Array(Math.floor(length / 3) * 4 + (rest === 0 ? 0 : rest + 1))
 	let cursor = 0
 	for (let index = 0; index < whole; index += 3) {
 		const value =
