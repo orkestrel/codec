@@ -144,7 +144,10 @@ None recorded.
 - Accepted: the U4 instrument, `tmp/probes/bar/` (`face.ts`, `plans.ts`, `run.ts`), amended to both rulings. Its identical-side smoke over `decodeBase64`, `encodeLatin1`, and `decodeWindows1252` reads all eight rows within their spreads, the short rows over 2 to 4 repeated plans (`tmp/probes/bar/smoke-aa/report.md`). The candidate run on 892f6d7 reads `decodeBase64` long 16.38× on the golden-ratio fill (bar 15×) and 9.03× on random bytes, `encodeLatin1` long 5.26× (bar 4×), and `decodeWindows1252` long 11.87× (bar 4×); `decodeWindows1252` short reads 0.4937 at a spread of 0.146 and misses the no-slower rule (`tmp/probes/bar/cand-8/report.md`).
   - Ruling: the full reading runs before any fix, because each face that calls `UTF8_DECODER`, `UTF8_ENCODER`, or `UTF16LE_DECODER` carries a host call on short input; one unit then repairs every short-input miss the reading finds.
   - Process: the builder left one queued lane ticket at its report; the Orchestrator stopped it.
-- Next action: a `verifier` runs the full reading from `tmp/units/u4-reading-brief.md` on f96d15e.
+- The full reading ran on f96d15e for `encodeBase64`, `decodeBase64`, `measureBase64`, `isBase64`, `encodeBase64URL`, `decodeBase64URL`, `measureBase64URL`, `isBase64URL`, `encodeHex`, and `decodeHex`; no row misses (`tmp/probes/bar/full/`). The Orchestrator stopped it there.
+  - Ruling on order, amending the ruling that the full reading runs before any fix: U5 measures the crossover of each rewritten export behind a host call (`encodeUTF8`, `decodeLatin1`, `decodeWindows1252`, `decodeUTF16LE`) with a short-length probe, routes input below it to the 0.0.14 walk inline, and then reads the other 15 faces once on its own tree, from `tmp/units/u5-brief.md`. The reading before the fix would repeat on those faces after it.
+  - Ruling on review: the falsify round runs now on 82007b5 beside U5, from `tmp/units/falsify-brief.md` (one `reviewer` lane on Claude Opus 5.5, objective, over the clean clone `tmp/cfr`). U5's diff takes a `checker` pass on its acceptance criteria and boundary cases.
+- Next action: integrate U5, rule its reading and the falsify verdict, then run the release chain on the accepted commit.
 
 ## Sequence
 
