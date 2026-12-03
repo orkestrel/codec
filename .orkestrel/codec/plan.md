@@ -127,7 +127,15 @@ None recorded.
   - Routes at 4,000,000 (`tmp/lane/u0-routes.journal`): widening reads 17.5× on `decodeLatin1` (bar 10×) and 11.0× on `decodeWindows1252` (bar 4×); the chunked spread reads 3.0× and 1.9×.
   - Short input (`tmp/lane/u0-short-rerun-2.journal`): range classification reads 0.09× to 0.12× of the baseline per call on 16- to 48-byte `decodeBase64` and `decodeBase64URL`; `encodeBase64` 0.11×, `decodeUTF16LE` 0.19×, and `encodeUTF8` 0.21× to 0.92× (spread 12.8% at 0.92×). The 64-character widening rows read 0.22× and 0.67× at spreads of 143.9% and 47.0%; U4 reads them again.
   - The published 0.0.14 tarball's `dist` equals the baseline copy byte for byte.
-- Next action: dispatch U1 and U2 in parallel worktrees.
+- Accepted: U1 (fbfea3c) and U2 (3ecd40a), merged on 3ecd40a with every gate exiting 0 (format, lint, typecheck, `test:src`, `test:setup`, `test:guides`, `test:policy`, `test:config`, and the bench file, 35 of 35). Receipts: `tmp/lane/u1-wt/` and `tmp/lane/u2-wt/`.
+  - U1 compared every face with the baseline over 2,338,954 texts with no difference, and read 5.6× (`decodeHex`) to 39.4× (`encodeHex`) in one interleaved run at 4,000,000 units. `decodeBase64` (17.7×) and `decodeBase64URL` (18.8×) sit closest to their 15× bar; U4 reads them first.
+  - U2 compared every charset face with its 0.0.14 walk over 70,958 texts and 80,156 buffers with no difference.
+  - Bench and bar: a warmed vitest run reads `encodeLatin1` at 2.9× and `encodeWindows1252` at 1.5× to 1.7× against their walks, under their 4× and 2× factors. The interleaved fresh-process reading this bar names gives 4.42× and 5.19× against the 5de538a build (10 rounds, identical-side change 2.8%, `tmp/probes/faces-*.out.json`), so both rewrites stay. Their two bench cases assert faster than the walk, and U4 reads the factor.
+  - Short input: `decodeWindows1252` reads 0.77× of its walk's speed on 8- to 64-byte buffers in a warmed run; U4 reads it against the no-slower rule.
+  - Equivalent mutants kept: `remainder === 1` in `decodeBase64URL` and `measureBase64URL`, which the classification of the `NaN` past the end also refuses; and in `decodeUTF16LE` the odd-length refusal, which Node's fatal decoder also throws on, and the shared or resizable copy, which Chromium 153 requires because it refuses a resizable view.
+  - Merge: U2's seeded bench bytes are renamed `buildCharsetBytes`, apart from U1's `buildBenchBytes`; the redundant zero high byte in the Latin-1 and Windows-1252 widening is removed.
+  - False sentences for U3: `guides/codec.md` lines 11 to 12 (the pure-ES sentence), 64 and 129 (the lookups), 107 to 108 (`WINDOWS_1252_HIGH` read by `encodeWindows1252`), 487 to 493 (the platform oracles), and 502 to 516 (the sweep list).
+- Next action: dispatch U3, then U4.
 
 ## Sequence
 
