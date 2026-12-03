@@ -133,8 +133,8 @@ than public API, for the reason the Base64 alphabets are.
 
 The marks module, [`marks/constants.ts`](../src/core/marks/constants.ts), holds the byte order mark a
 consumer writes or strips around a coding. `BOM` is the one public constant in this package, kept
-in its own module so the alphabets, the Windows-1252 tables, and the host encoder and decoders
-behind the codings stay module data. The [BOM stance](#the-bom-stance) states how each charset face
+in its own module so the alphabets, the Base64 value tables, the Windows-1252 tables, and the host
+encoder and decoders behind the codings stay module data. The [BOM stance](#the-bom-stance) states how each charset face
 carries it.
 
 | Name  | Kind  | Signature  | Summary                                                       |

@@ -21,11 +21,14 @@ const MODULES: Readonly<Record<string, GuideModule>> = Object.freeze({
 })
 /**
  * Declarations deliberately kept out of the barrel, as `computeSymbolKey` strings: the alphabets,
- * the Windows-1252 tables, and the host encoder and decoders the codings read.
+ * the Base64 value tables, the Windows-1252 tables, and the host encoder and decoders the codings
+ * read.
  */
 const INTERNAL: readonly string[] = Object.freeze([
 	'const BASE64_ALPHABET',
 	'const BASE64_URL_ALPHABET',
+	'const BASE64_URL_VALUES',
+	'const BASE64_VALUES',
 	'const HEX_ALPHABET',
 	'const UTF16LE_DECODER',
 	'const UTF8_DECODER',

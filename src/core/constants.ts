@@ -11,6 +11,30 @@ export const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv
 export const BASE64_URL_ALPHABET =
 	'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 
+/**
+ * Maps each code unit below 256 to its value in the RFC 4648 §4 alphabet as the character code at
+ * that index: 0 to 63 for an alphabet character, and 64 for every other code unit.
+ *
+ * @remarks
+ * A string holds the table because no caller can change a string.
+ */
+export const BASE64_VALUES = Array.from({ length: 256 }, (_, code) => {
+	const value = BASE64_ALPHABET.indexOf(String.fromCharCode(code))
+	return String.fromCharCode(value === -1 ? 64 : value)
+}).join('')
+
+/**
+ * Maps each code unit below 256 to its value in the RFC 4648 §5 url alphabet as the character
+ * code at that index: 0 to 63 for an alphabet character, and 64 for every other code unit.
+ *
+ * @remarks
+ * A string holds the table because no caller can change a string.
+ */
+export const BASE64_URL_VALUES = Array.from({ length: 256 }, (_, code) => {
+	const value = BASE64_URL_ALPHABET.indexOf(String.fromCharCode(code))
+	return String.fromCharCode(value === -1 ? 64 : value)
+}).join('')
+
 // === RFC 4648 Base16
 
 /**

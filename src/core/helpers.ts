@@ -1,6 +1,8 @@
 import {
 	BASE64_ALPHABET,
 	BASE64_URL_ALPHABET,
+	BASE64_URL_VALUES,
+	BASE64_VALUES,
 	HEX_ALPHABET,
 	UTF16LE_DECODER,
 	UTF8_DECODER,
@@ -83,6 +85,7 @@ export function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined 
 	const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0
 	const bytes = new Uint8Array((text.length / 4) * 3 - padding)
 	if (text.length === 0) return bytes
+	const table = BASE64_VALUES
 	const last = text.length - 4
 	let cursor = 0
 	for (let index = 0; index < last; index += 4) {
@@ -90,56 +93,11 @@ export function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined 
 		const b = text.charCodeAt(index + 1)
 		const c = text.charCodeAt(index + 2)
 		const d = text.charCodeAt(index + 3)
-		const first =
-			a >= 0x41 && a <= 0x5a
-				? a - 0x41
-				: a >= 0x61 && a <= 0x7a
-					? a - 0x47
-					: a >= 0x30 && a <= 0x39
-						? a + 4
-						: a === 0x2b
-							? 62
-							: a === 0x2f
-								? 63
-								: undefined
-		const second =
-			b >= 0x41 && b <= 0x5a
-				? b - 0x41
-				: b >= 0x61 && b <= 0x7a
-					? b - 0x47
-					: b >= 0x30 && b <= 0x39
-						? b + 4
-						: b === 0x2b
-							? 62
-							: b === 0x2f
-								? 63
-								: undefined
-		const third =
-			c >= 0x41 && c <= 0x5a
-				? c - 0x41
-				: c >= 0x61 && c <= 0x7a
-					? c - 0x47
-					: c >= 0x30 && c <= 0x39
-						? c + 4
-						: c === 0x2b
-							? 62
-							: c === 0x2f
-								? 63
-								: undefined
-		const fourth =
-			d >= 0x41 && d <= 0x5a
-				? d - 0x41
-				: d >= 0x61 && d <= 0x7a
-					? d - 0x47
-					: d >= 0x30 && d <= 0x39
-						? d + 4
-						: d === 0x2b
-							? 62
-							: d === 0x2f
-								? 63
-								: undefined
-		if (first === undefined || second === undefined) return undefined
-		if (third === undefined || fourth === undefined) return undefined
+		const first = table.charCodeAt(a & 0xff)
+		const second = table.charCodeAt(b & 0xff)
+		const third = table.charCodeAt(c & 0xff)
+		const fourth = table.charCodeAt(d & 0xff)
+		if ((a | b | c | d) > 0xff || ((first | second | third | fourth) & 0x40) !== 0) return undefined
 		const value = (first << 18) | (second << 12) | (third << 6) | fourth
 		bytes[cursor] = value >> 16
 		bytes[cursor + 1] = value >> 8
@@ -150,60 +108,11 @@ export function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined 
 	const b = text.charCodeAt(last + 1)
 	const c = text.charCodeAt(last + 2)
 	const d = text.charCodeAt(last + 3)
-	const first =
-		a >= 0x41 && a <= 0x5a
-			? a - 0x41
-			: a >= 0x61 && a <= 0x7a
-				? a - 0x47
-				: a >= 0x30 && a <= 0x39
-					? a + 4
-					: a === 0x2b
-						? 62
-						: a === 0x2f
-							? 63
-							: undefined
-	const second =
-		b >= 0x41 && b <= 0x5a
-			? b - 0x41
-			: b >= 0x61 && b <= 0x7a
-				? b - 0x47
-				: b >= 0x30 && b <= 0x39
-					? b + 4
-					: b === 0x2b
-						? 62
-						: b === 0x2f
-							? 63
-							: undefined
-	const third =
-		padding === 2
-			? 0
-			: c >= 0x41 && c <= 0x5a
-				? c - 0x41
-				: c >= 0x61 && c <= 0x7a
-					? c - 0x47
-					: c >= 0x30 && c <= 0x39
-						? c + 4
-						: c === 0x2b
-							? 62
-							: c === 0x2f
-								? 63
-								: undefined
-	const fourth =
-		padding !== 0
-			? 0
-			: d >= 0x41 && d <= 0x5a
-				? d - 0x41
-				: d >= 0x61 && d <= 0x7a
-					? d - 0x47
-					: d >= 0x30 && d <= 0x39
-						? d + 4
-						: d === 0x2b
-							? 62
-							: d === 0x2f
-								? 63
-								: undefined
-	if (first === undefined || second === undefined) return undefined
-	if (third === undefined || fourth === undefined) return undefined
+	const first = table.charCodeAt(a & 0xff)
+	const second = table.charCodeAt(b & 0xff)
+	const third = padding === 2 ? 0 : table.charCodeAt(c & 0xff)
+	const fourth = padding !== 0 ? 0 : table.charCodeAt(d & 0xff)
+	if ((a | b | c | d) > 0xff || ((first | second | third | fourth) & 0x40) !== 0) return undefined
 	if (padding === 2 && (second & 0x0f) !== 0) return undefined
 	if (padding === 1 && (third & 0x03) !== 0) return undefined
 	const value = (first << 18) | (second << 12) | (third << 6) | fourth
@@ -279,62 +188,18 @@ export function decodeBase64URL(text: string): Uint8Array<ArrayBuffer> | undefin
 	if (remainder === 1) return undefined
 	const whole = text.length - remainder
 	const bytes = new Uint8Array((whole / 4) * 3 + (remainder === 0 ? 0 : remainder - 1))
+	const table = BASE64_URL_VALUES
 	let cursor = 0
 	for (let index = 0; index < whole; index += 4) {
 		const a = text.charCodeAt(index)
 		const b = text.charCodeAt(index + 1)
 		const c = text.charCodeAt(index + 2)
 		const d = text.charCodeAt(index + 3)
-		const first =
-			a >= 0x41 && a <= 0x5a
-				? a - 0x41
-				: a >= 0x61 && a <= 0x7a
-					? a - 0x47
-					: a >= 0x30 && a <= 0x39
-						? a + 4
-						: a === 0x2d
-							? 62
-							: a === 0x5f
-								? 63
-								: undefined
-		const second =
-			b >= 0x41 && b <= 0x5a
-				? b - 0x41
-				: b >= 0x61 && b <= 0x7a
-					? b - 0x47
-					: b >= 0x30 && b <= 0x39
-						? b + 4
-						: b === 0x2d
-							? 62
-							: b === 0x5f
-								? 63
-								: undefined
-		const third =
-			c >= 0x41 && c <= 0x5a
-				? c - 0x41
-				: c >= 0x61 && c <= 0x7a
-					? c - 0x47
-					: c >= 0x30 && c <= 0x39
-						? c + 4
-						: c === 0x2d
-							? 62
-							: c === 0x5f
-								? 63
-								: undefined
-		const fourth =
-			d >= 0x41 && d <= 0x5a
-				? d - 0x41
-				: d >= 0x61 && d <= 0x7a
-					? d - 0x47
-					: d >= 0x30 && d <= 0x39
-						? d + 4
-						: d === 0x2d
-							? 62
-							: d === 0x5f
-								? 63
-								: undefined
-		if (first === undefined || second === undefined) return undefined
-		if (third === undefined || fourth === undefined) return undefined
+		const first = table.charCodeAt(a & 0xff)
+		const second = table.charCodeAt(b & 0xff)
+		const third = table.charCodeAt(c & 0xff)
+		const fourth = table.charCodeAt(d & 0xff)
+		if ((a | b | c | d) > 0xff || ((first | second | third | fourth) & 0x40) !== 0) return undefined
 		const value = (first << 18) | (second << 12) | (third << 6) | fourth
 		bytes[cursor] = value >> 16
 		bytes[cursor + 1] = value >> 8
@@ -344,46 +209,11 @@ export function decodeBase64URL(text: string): Uint8Array<ArrayBuffer> | undefin
 	if (remainder === 0) return bytes
 	const a = text.charCodeAt(whole)
 	const b = text.charCodeAt(whole + 1)
-	const c = text.charCodeAt(whole + 2)
-	const first =
-		a >= 0x41 && a <= 0x5a
-			? a - 0x41
-			: a >= 0x61 && a <= 0x7a
-				? a - 0x47
-				: a >= 0x30 && a <= 0x39
-					? a + 4
-					: a === 0x2d
-						? 62
-						: a === 0x5f
-							? 63
-							: undefined
-	const second =
-		b >= 0x41 && b <= 0x5a
-			? b - 0x41
-			: b >= 0x61 && b <= 0x7a
-				? b - 0x47
-				: b >= 0x30 && b <= 0x39
-					? b + 4
-					: b === 0x2d
-						? 62
-						: b === 0x5f
-							? 63
-							: undefined
-	const third =
-		remainder === 2
-			? 0
-			: c >= 0x41 && c <= 0x5a
-				? c - 0x41
-				: c >= 0x61 && c <= 0x7a
-					? c - 0x47
-					: c >= 0x30 && c <= 0x39
-						? c + 4
-						: c === 0x2d
-							? 62
-							: c === 0x5f
-								? 63
-								: undefined
-	if (first === undefined || second === undefined || third === undefined) return undefined
+	const c = remainder === 2 ? 0x41 : text.charCodeAt(whole + 2)
+	const first = table.charCodeAt(a & 0xff)
+	const second = table.charCodeAt(b & 0xff)
+	const third = remainder === 2 ? 0 : table.charCodeAt(c & 0xff)
+	if ((a | b | c) > 0xff || ((first | second | third) & 0x40) !== 0) return undefined
 	if (remainder === 2 && (second & 0x0f) !== 0) return undefined
 	if (remainder === 3 && (third & 0x03) !== 0) return undefined
 	const value = (first << 18) | (second << 12) | (third << 6)
@@ -483,121 +313,29 @@ export function measureBase64(text: string): number | undefined {
 	if (text.length % 4 !== 0) return undefined
 	const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0
 	if (text.length === 0) return 0
+	const table = BASE64_VALUES
 	const last = text.length - 4
 	for (let index = 0; index < last; index += 4) {
 		const a = text.charCodeAt(index)
 		const b = text.charCodeAt(index + 1)
 		const c = text.charCodeAt(index + 2)
 		const d = text.charCodeAt(index + 3)
-		const first =
-			a >= 0x41 && a <= 0x5a
-				? a - 0x41
-				: a >= 0x61 && a <= 0x7a
-					? a - 0x47
-					: a >= 0x30 && a <= 0x39
-						? a + 4
-						: a === 0x2b
-							? 62
-							: a === 0x2f
-								? 63
-								: undefined
-		const second =
-			b >= 0x41 && b <= 0x5a
-				? b - 0x41
-				: b >= 0x61 && b <= 0x7a
-					? b - 0x47
-					: b >= 0x30 && b <= 0x39
-						? b + 4
-						: b === 0x2b
-							? 62
-							: b === 0x2f
-								? 63
-								: undefined
-		const third =
-			c >= 0x41 && c <= 0x5a
-				? c - 0x41
-				: c >= 0x61 && c <= 0x7a
-					? c - 0x47
-					: c >= 0x30 && c <= 0x39
-						? c + 4
-						: c === 0x2b
-							? 62
-							: c === 0x2f
-								? 63
-								: undefined
-		const fourth =
-			d >= 0x41 && d <= 0x5a
-				? d - 0x41
-				: d >= 0x61 && d <= 0x7a
-					? d - 0x47
-					: d >= 0x30 && d <= 0x39
-						? d + 4
-						: d === 0x2b
-							? 62
-							: d === 0x2f
-								? 63
-								: undefined
-		if (first === undefined || second === undefined) return undefined
-		if (third === undefined || fourth === undefined) return undefined
+		const values =
+			table.charCodeAt(a & 0xff) |
+			table.charCodeAt(b & 0xff) |
+			table.charCodeAt(c & 0xff) |
+			table.charCodeAt(d & 0xff)
+		if ((a | b | c | d) > 0xff || (values & 0x40) !== 0) return undefined
 	}
 	const a = text.charCodeAt(last)
 	const b = text.charCodeAt(last + 1)
 	const c = text.charCodeAt(last + 2)
 	const d = text.charCodeAt(last + 3)
-	const first =
-		a >= 0x41 && a <= 0x5a
-			? a - 0x41
-			: a >= 0x61 && a <= 0x7a
-				? a - 0x47
-				: a >= 0x30 && a <= 0x39
-					? a + 4
-					: a === 0x2b
-						? 62
-						: a === 0x2f
-							? 63
-							: undefined
-	const second =
-		b >= 0x41 && b <= 0x5a
-			? b - 0x41
-			: b >= 0x61 && b <= 0x7a
-				? b - 0x47
-				: b >= 0x30 && b <= 0x39
-					? b + 4
-					: b === 0x2b
-						? 62
-						: b === 0x2f
-							? 63
-							: undefined
-	const third =
-		padding === 2
-			? 0
-			: c >= 0x41 && c <= 0x5a
-				? c - 0x41
-				: c >= 0x61 && c <= 0x7a
-					? c - 0x47
-					: c >= 0x30 && c <= 0x39
-						? c + 4
-						: c === 0x2b
-							? 62
-							: c === 0x2f
-								? 63
-								: undefined
-	const fourth =
-		padding !== 0
-			? 0
-			: d >= 0x41 && d <= 0x5a
-				? d - 0x41
-				: d >= 0x61 && d <= 0x7a
-					? d - 0x47
-					: d >= 0x30 && d <= 0x39
-						? d + 4
-						: d === 0x2b
-							? 62
-							: d === 0x2f
-								? 63
-								: undefined
-	if (first === undefined || second === undefined) return undefined
-	if (third === undefined || fourth === undefined) return undefined
+	const first = table.charCodeAt(a & 0xff)
+	const second = table.charCodeAt(b & 0xff)
+	const third = padding === 2 ? 0 : table.charCodeAt(c & 0xff)
+	const fourth = padding !== 0 ? 0 : table.charCodeAt(d & 0xff)
+	if ((a | b | c | d) > 0xff || ((first | second | third | fourth) & 0x40) !== 0) return undefined
 	if (padding === 2 && (second & 0x0f) !== 0) return undefined
 	if (padding === 1 && (third & 0x03) !== 0) return undefined
 	return (text.length / 4) * 3 - padding
@@ -627,105 +365,27 @@ export function measureBase64URL(text: string): number | undefined {
 	const remainder = text.length % 4
 	if (remainder === 1) return undefined
 	const whole = text.length - remainder
+	const table = BASE64_URL_VALUES
 	for (let index = 0; index < whole; index += 4) {
 		const a = text.charCodeAt(index)
 		const b = text.charCodeAt(index + 1)
 		const c = text.charCodeAt(index + 2)
 		const d = text.charCodeAt(index + 3)
-		const first =
-			a >= 0x41 && a <= 0x5a
-				? a - 0x41
-				: a >= 0x61 && a <= 0x7a
-					? a - 0x47
-					: a >= 0x30 && a <= 0x39
-						? a + 4
-						: a === 0x2d
-							? 62
-							: a === 0x5f
-								? 63
-								: undefined
-		const second =
-			b >= 0x41 && b <= 0x5a
-				? b - 0x41
-				: b >= 0x61 && b <= 0x7a
-					? b - 0x47
-					: b >= 0x30 && b <= 0x39
-						? b + 4
-						: b === 0x2d
-							? 62
-							: b === 0x5f
-								? 63
-								: undefined
-		const third =
-			c >= 0x41 && c <= 0x5a
-				? c - 0x41
-				: c >= 0x61 && c <= 0x7a
-					? c - 0x47
-					: c >= 0x30 && c <= 0x39
-						? c + 4
-						: c === 0x2d
-							? 62
-							: c === 0x5f
-								? 63
-								: undefined
-		const fourth =
-			d >= 0x41 && d <= 0x5a
-				? d - 0x41
-				: d >= 0x61 && d <= 0x7a
-					? d - 0x47
-					: d >= 0x30 && d <= 0x39
-						? d + 4
-						: d === 0x2d
-							? 62
-							: d === 0x5f
-								? 63
-								: undefined
-		if (first === undefined || second === undefined) return undefined
-		if (third === undefined || fourth === undefined) return undefined
+		const values =
+			table.charCodeAt(a & 0xff) |
+			table.charCodeAt(b & 0xff) |
+			table.charCodeAt(c & 0xff) |
+			table.charCodeAt(d & 0xff)
+		if ((a | b | c | d) > 0xff || (values & 0x40) !== 0) return undefined
 	}
 	if (remainder === 0) return (whole / 4) * 3
 	const a = text.charCodeAt(whole)
 	const b = text.charCodeAt(whole + 1)
-	const c = text.charCodeAt(whole + 2)
-	const first =
-		a >= 0x41 && a <= 0x5a
-			? a - 0x41
-			: a >= 0x61 && a <= 0x7a
-				? a - 0x47
-				: a >= 0x30 && a <= 0x39
-					? a + 4
-					: a === 0x2d
-						? 62
-						: a === 0x5f
-							? 63
-							: undefined
-	const second =
-		b >= 0x41 && b <= 0x5a
-			? b - 0x41
-			: b >= 0x61 && b <= 0x7a
-				? b - 0x47
-				: b >= 0x30 && b <= 0x39
-					? b + 4
-					: b === 0x2d
-						? 62
-						: b === 0x5f
-							? 63
-							: undefined
-	const third =
-		remainder === 2
-			? 0
-			: c >= 0x41 && c <= 0x5a
-				? c - 0x41
-				: c >= 0x61 && c <= 0x7a
-					? c - 0x47
-					: c >= 0x30 && c <= 0x39
-						? c + 4
-						: c === 0x2d
-							? 62
-							: c === 0x5f
-								? 63
-								: undefined
-	if (first === undefined || second === undefined || third === undefined) return undefined
+	const c = remainder === 2 ? 0x41 : text.charCodeAt(whole + 2)
+	const first = table.charCodeAt(a & 0xff)
+	const second = table.charCodeAt(b & 0xff)
+	const third = remainder === 2 ? 0 : table.charCodeAt(c & 0xff)
+	if ((a | b | c) > 0xff || ((first | second | third) & 0x40) !== 0) return undefined
 	if (remainder === 2 && (second & 0x0f) !== 0) return undefined
 	if (remainder === 3 && (third & 0x03) !== 0) return undefined
 	return (whole / 4) * 3 + remainder - 1
