@@ -1,3 +1,7 @@
+// Times codings and measures against the walks an earlier release shipped, kept in tests/setup.ts.
+// Run it with `npm run test:bench`; no gate runs it.
+// Run it alone on an idle host, because each speed bar compares two timings from one run.
+
 import { expect, it } from 'vitest'
 import { requireValue } from '@orkestrel/test'
 import {
@@ -49,8 +53,7 @@ import {
 	UTF8_BENCH_STRINGS,
 } from '../../setup.js'
 
-// Each row names an RFC 4648 export, the factor the campaign plan sets for it, the walk it shipped
-// as in 0.0.14, and, for a decoder or measure, the encoder that spells its input.
+// Each `factor` is the speedup over the shipped walk that the export's case asserts.
 const BASE64_BYTES = (RFC_BENCH_SIZE / 4) * 3
 const HEX_BYTES = RFC_BENCH_SIZE / 2
 const RFC_ENCODERS = [
@@ -207,11 +210,7 @@ it.for([
 	},
 )
 
-// The cost of `decodeUTF8` on the host's strict decoder beside the walk it shipped in codec 0.0.12,
-// which `decodeUTF8Oracle` keeps. Every input is encoded before the timed region. The bars are the
-// targets the change was kept on: 20 times faster on the mixed 2 MB text and twice as fast on the
-// short texts a model load decodes. A refusal is reported with no bar, because the host throws where
-// the walk returned. Run it with `npm run test:bench`.
+// A refusal carries no speed bar, because the host decoder throws where the walk returns.
 
 it('decodes a mixed 2 MB text at least 20 times faster than the shipped walk', async ({
 	bench,
@@ -268,10 +267,7 @@ it('reports the cost of a refusal at the first byte and at the last', async ({ b
 	expect(decodeUTF8(last)).toBeUndefined()
 }, 600_000)
 
-// The charset faces at CHARSET_BENCH_SIZE bytes or code units against the walks they shipped in
-// codec 0.0.14, each held to its factor F by `delta` = 1 - 1 / F where a warmed run reaches F; the
-// two encoders whose factor only a fresh process reaches assert faster, and the plan's interleaved
-// reading carries their factor. The short-input cases assert equal answers and no speed bar.
+// A warmed run misses the Latin-1 and Windows-1252 encoder factors, so their cases assert faster.
 
 it('encodes 4,000,000 UTF-8 code units at least 21 times faster than the shipped walk', async ({
 	bench,

@@ -142,7 +142,7 @@ describe('guard totality', () => {
 		}
 	})
 
-	it('answers false for every hostile value without throwing', () => {
+	it('answers false for every unexpected value without throwing', () => {
 		for (const [index, value] of createHostileValues().entries()) {
 			const answers = attempt(() => ({
 				standard: isBase64(value),

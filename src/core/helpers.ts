@@ -11,11 +11,7 @@ import {
 
 // === The RFC 4648 codings
 //
-// Each face walks its own grammar over code units and carries its own classification, because a
-// shared helper here would reach the barrel. Every walk refuses a code unit outside its alphabet,
-// those above 0x7F included, before it reads another. The §4 walk refuses a length off the group
-// boundary, padding anywhere but the end, and a non-zero unused trailing bit; the §5 walk takes no
-// padding and refuses a length of 4k + 1; the §8 walk refuses an odd length and an uppercase digit.
+// Each decoder repeats its classification inline, because a shared helper would reach the barrel.
 
 /**
  * Encodes a byte sequence as standard padded Base64, in the RFC 4648 §4 alphabet (`+`, `/`) with
@@ -457,18 +453,7 @@ export function decodeHex(text: string): Uint8Array<ArrayBuffer> | undefined {
 
 // === The measures
 //
-// A measure answers its coding's byte-side size question, and `undefined` for a text the coding
-// refuses. Which text it reads belongs to the coding, the same way the encode direction does: an
-// RFC 4648 face's wire form is text, so `measureBase64`, `measureBase64URL`, and `measureHex` take
-// wire text and count the native bytes their decoders would allocate; UTF-8's wire form is bytes,
-// so `measureUTF8` takes native text and counts the wire bytes `encodeUTF8` would write. Every one
-// of them walks the same grammar its partner walks and allocates no output buffer, which is the
-// whole reason it exists: a measure that decodes has measured nothing. `measureBase64`,
-// `measureBase64URL`, and `measureHex` therefore repeat the §4, §5, and §8 walks rather than
-// calling their decoders, and `measureUTF8` walks the code units rather than calling
-// `encodeUTF8`, so no measure reaches the function it answers for. The law sweeps in
-// tests/src/core/helpers.test.ts hold each measure against that function, two independent walks
-// per face.
+// Each measure repeats its partner's walk rather than calling it, so it allocates no output buffer.
 
 /**
  * Measures the byte length canonical standard Base64 text decodes to, without allocating those

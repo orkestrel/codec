@@ -20,13 +20,8 @@ const MODULES: Readonly<Record<string, GuideModule>> = Object.freeze({
 	'@orkestrel/codec': 'src/core',
 })
 /**
- * Declarations deliberately kept out of the barrel, as `computeSymbolKey` strings.
- *
- * The alphabet and its reverse lookup are module data the codings read, not public API:
- * publishing an alphabet invites hand-rolling the coding it belongs to, which is the one thing
- * this package exists to remove. Naming them here is what makes the omission intentional rather
- * than forgotten, and the assertion that follows it fails when a name here stops being stranded,
- * so the list cannot rot.
+ * Declarations deliberately kept out of the barrel, as `computeSymbolKey` strings: the alphabets,
+ * the Windows-1252 tables, and the host encoder and decoders the codings read.
  */
 const INTERNAL: readonly string[] = Object.freeze([
 	'const BASE64_ALPHABET',
@@ -195,8 +190,8 @@ await new GuideCommand({
 
 	// ── Flagship fence transcriptions ────────────────────────────────────────────
 	//
-	// Each block below is one `guides/codec.md` fence, run against the real barrel and asserting the
-	// value its comment claims.
+	// Each following block is one `guides/codec.md` fence, run against the real barrel and asserting
+	// the value its comment claims.
 
 	describe('flagship fences', () => {
 		const specification = requireValue(files[GUIDE_SPEC], `Missing file: ${GUIDE_SPEC}`)

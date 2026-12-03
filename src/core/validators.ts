@@ -78,18 +78,7 @@ export function isHex(value: unknown): value is string {
 
 // === The charset guards
 //
-// A charset guard attaches to its coding's partial direction, because a guard names the set some
-// function refuses and a total function refuses nothing. For UTF-8, Windows-1252, and UTF-16LE that
-// is the bytes side, so those guards narrow to `Uint8Array` by asking their decoder. Latin-1 is the
-// exception: its decoder is total, so `isLatin1` names the encode side and narrows to `string`.
-// UTF-8's text side ships no guard at all, because `String.prototype.isWellFormed` already names
-// exactly the strings `encodeUTF8` accepts and wrapping it would add nothing.
-//
-// `isArrayBufferView` contains `ArrayBuffer.isView`, which reads the view internal slot the way
-// `isString` reads a string. A revoked proxy and a hostile prototype both make a bare
-// `instanceof Uint8Array` throw; `isUint8Array` contains that throw. Reading the view slot first
-// also refuses a proxy wrapping a real byte array, whose `length` trap could otherwise walk a
-// decoder past the bytes it actually holds.
+// `isArrayBufferView` reads the view slot first, so a proxy's `length` trap never reaches a decoder.
 
 /**
  * Checks whether a value is bytes that decode as strict UTF-8 — true for exactly the byte

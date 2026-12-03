@@ -19,7 +19,7 @@ npm install @orkestrel/codec
 
 ## Requirements
 
-- Node.js >= 22.12.0, matching the `engines` field in `package.json`
+- Node.js >= 22.18.0, matching the `engines` field in `package.json`
 - ESM and CommonJS entry points, selected by the `exports` field in `package.json`
 - Runtime dependency: `@orkestrel/contract`
 
@@ -55,8 +55,8 @@ every producer the fleet already reads. One canonical spelling per input is the 
 
 The charsets part from the platform's own codings where the guide names it: the WHATWG `latin1`
 label is windows-1252 rather than ISO-8859-1, the WHATWG windows-1252 index defines the slots this
-code page leaves undefined, and a fatal `TextDecoder` strips a leading BOM that this package's
-round-trip law keeps.
+code page leaves undefined, and a fatal `TextDecoder` strips a leading BOM by default where this
+package's round-trip law keeps it.
 
 ```ts
 import { decodeBase64, encodeBase64, isBase64 } from '@orkestrel/codec'
