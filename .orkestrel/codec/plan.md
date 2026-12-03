@@ -19,7 +19,7 @@ Make every `@orkestrel/codec` export run at a cost linear in its input with a ho
 
 ## Bounds
 
-- Contract: the 25 exported functions and `BOM`, their TSDoc, and `guides/codec.md`. Every answer stays what 0.0.14 answers: the same bytes, the same text, the same `undefined`, for every input, with two ruled exceptions. A view whose own `Symbol.iterator` is replaced, detached, or shrunk decodes its indexed bytes through `decodeLatin1`, `decodeWindows1252`, and `isWindows1252`, because 0.0.14 reads the caller's iterator there and so admits a throw and a hang (the `encodeHex` 0.0.13 precedent). A `Proxy` over a typed array lacks the view slot every host API reads and is outside the input domain, as it has been for `decodeUTF8` since 0.0.13; the guards refuse it without throwing through `isUint8Array`.
+- Contract: the 25 exported functions and `BOM`, their TSDoc, and `guides/codec.md`. Every answer stays what 0.0.14 answers: the same bytes, the same text, the same `undefined`, for every input, with two ruled exceptions. A view whose own `Symbol.iterator` is replaced, detached, or shrunk decodes its indexed bytes through `decodeLatin1`, `decodeWindows1252`, and `isWindows1252`, because 0.0.14 reads the caller's iterator there and so admits a throw and a hang (the `encodeHex` 0.0.13 precedent). A `Proxy` over a typed array lacks the view slot every host API reads and is outside the input domain, as it has been for `decodeUTF8` since 0.0.13; the guards refuse it without throwing through `isUint8Array`. A view whose own `length` the caller redefines is outside the input domain, because 0.0.14 itself answers from that `length` (falsify round on 82007b5, `tmp/lane/cfr-repro.journal`); a looped export reads `length` once, so a `length` that grows on each read still ends.
 - Hosts: Node 22.18 or later (P11) and the browsers the `core` environment serves. The host requirement is `TextEncoder` and a `TextDecoder` that supports `fatal` for `utf-8` and `utf-16le` (`tmp/units/perf-evidence.md` § Node build support); no route needs a `windows-1252` decoder, `atob`, `btoa`, or `Buffer`.
 - Inputs are untrusted: a malformed input ends in `undefined` or `false`, never a throw, a hang, or a superlinear cost.
 - Out of bounds: a lenient door, an added face, an added measure, and the TC39 `Uint8Array` base64 and hex methods, which Node 22 lacks and whose semantics admit input codec refuses.
@@ -114,6 +114,8 @@ Every other finding enters § Deferrals.
 | Guards that ask their measures instead of their partial functions | a consumer reading where guard allocation costs something real under its load |
 | Firefox and WebKit readings of the `utf-16le` decoder and the chunk limit (only Chromium is installed here) | an engine installed, or a consumer reporting from one |
 | A README Requirements line naming the host decoders | a host without `fatal` reported |
+| Widening in chunks of at most 64 bytes in `decodeLatin1` and `decodeWindows1252`, where the host route reads about 250 ns at 32 bytes and about 1,100 ns at 36 (U5 report, open question 1) | a consumer reading on short Latin-1 or Windows-1252 input |
+| A `UTF8_ENCODE_LIMIT` counted in output bytes rather than code units; below the limit `encodeUTF8` runs the 0.0.14 walk, so no input reads slower than 0.0.14 (U5 report, open question 2) | a consumer reading on short text of three-byte characters |
 
 ## Open decisions
 
@@ -149,7 +151,12 @@ None recorded.
 - The full reading ran on f96d15e for `encodeBase64`, `decodeBase64`, `measureBase64`, `isBase64`, `encodeBase64URL`, `decodeBase64URL`, `measureBase64URL`, `isBase64URL`, `encodeHex`, and `decodeHex`; no row misses (`tmp/probes/bar/full/`). The Orchestrator stopped it there.
   - Ruling on order, amending the ruling that the full reading runs before any fix: U5 measures the crossover of each rewritten export behind a host call (`encodeUTF8`, `decodeLatin1`, `decodeWindows1252`, `decodeUTF16LE`) with a short-length probe, routes input below it to the 0.0.14 walk inline, and then reads the other 15 faces once on its own tree, from `tmp/units/u5-brief.md`. The reading before the fix would repeat on those faces after it.
   - Ruling on review: the falsify round runs now on 82007b5 beside U5, from `tmp/units/falsify-brief.md` (one `reviewer` lane on Claude Opus 5.5, objective, over the clean clone `tmp/cfr`). U5's diff takes a `checker` pass on its acceptance criteria and boundary cases.
-- Next action: integrate U5, rule its reading and the falsify verdict, then run the release chain on the accepted commit.
+- Accepted: U5 (e68ef91, from worktree commit 7e072ff on 82007b5; report `tmp/units/u5-report.md`, journals `tmp/lane/cu5-wt/lane/`). `encodeUTF8` encodes a well-formed text of up to 43 code units (`UTF8_ENCODE_LIMIT`) through the inline 0.0.14 walk and a longer one through `UTF8_ENCODER`; `decodeLatin1`, `decodeWindows1252`, and `decodeUTF16LE` read faster on the host call at every length from 2 to 128 and keep it. The routed export reads within spread of the faster route at all 11 lengths read. The falsify repairs: `encodeHex`, `decodeLatin1`, and `decodeWindows1252` read `length` once; the ASCII-neighbour population kills the `0x5b` mutant; the three oracles hold their 0.0.14 walks. 9 `mutate.js` probes: 6 fail a test, and the 3 route mutants are equivalent because both routes answer the same bytes.
+  - The Orchestrator corrected the `UTF8_ENCODER` TSDoc and the guide's host-object sentence before the merge.
+  - Gates on e68ef91, in the clean clone `tmp/cfr`: `format:check`, `lint:check`, `check`, `build`, and `npm test` exit 0 in 30.5 s (`tmp/lane/cg5.journal`).
+  - Ruling on review, amending the `checker` ruling: one `reviewer` re-audit of the repaired claims and the route, in a fresh context, from `tmp/units/reaudit-brief.md`, runs beside the release preparation.
+  - Process: the Orchestrator removed U5's worktree before moving its `tmp/probes/u5/` folder, which deleted the probe scripts and the mutated-run logs; the journals keep every reading and every `mutate.js` JSON line.
+- Next action: rule the re-audit, then the release chain in a fresh clone of the bump commit and the publish on the user's one-time code.
 
 ## Sequence
 
