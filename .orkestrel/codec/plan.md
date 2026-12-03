@@ -19,37 +19,77 @@ Make every `@orkestrel/codec` export run at a cost linear in its input with a ho
 
 ## Bounds
 
-- Contract: the 25 exported functions and `BOM`, their TSDoc, and `guides/codec.md`. Every answer stays what 0.0.14 answers: the same bytes, the same text, the same `undefined`, for every input.
-- Hosts: Node 22.12 or later and the browsers the `core` environment serves. `decodeUTF8` already requires a host `TextDecoder` that supports `fatal` (`tmp/units/perf-evidence.md` § Node build support); a route that adds a host requirement beyond that one is a design decision with its evidence.
+- Contract: the 25 exported functions and `BOM`, their TSDoc, and `guides/codec.md`. Every answer stays what 0.0.14 answers: the same bytes, the same text, the same `undefined`, for every input, with two ruled exceptions. A view whose own `Symbol.iterator` is replaced, detached, or shrunk decodes its indexed bytes through `decodeLatin1`, `decodeWindows1252`, and `isWindows1252`, because 0.0.14 reads the caller's iterator there and so admits a throw and a hang (the `encodeHex` 0.0.13 precedent). A `Proxy` over a typed array lacks the view slot every host API reads and is outside the input domain, as it has been for `decodeUTF8` since 0.0.13; the guards refuse it without throwing through `isUint8Array`.
+- Hosts: Node 22.18 or later (P11) and the browsers the `core` environment serves. The host requirement is `TextEncoder` and a `TextDecoder` that supports `fatal` for `utf-8` and `utf-16le` (`tmp/units/perf-evidence.md` § Node build support); no route needs a `windows-1252` decoder, `atob`, `btoa`, or `Buffer`.
 - Inputs are untrusted: a malformed input ends in `undefined` or `false`, never a throw, a hang, or a superlinear cost.
 - Out of bounds: a lenient door, an added face, an added measure, and the TC39 `Uint8Array` base64 and hex methods, which Node 22 lacks and whose semantics admit input codec refuses.
 
 ## Claims
 
-The design round rules each row. Evidence is `tmp/units/perf-evidence.md`.
+The design round ran 2026-12-03 on `tmp/units/design-brief.md` (lanes `codec-subjective` and `codec-objective`, `planner` on Claude Opus 5.5). The lanes agree on every row; the reconciliation rules the questions either lane left open. Evidence is `tmp/units/perf-evidence.md`.
 
 | Row | Capability | Ruling | Unit | Evidence |
 | --- | ---------- | ------ | ---- | -------- |
-| P1 | RFC 4648 §4: `encodeBase64`, `decodeBase64`, `measureBase64`, `isBase64` in counted walks over code tables | open | | Census; Floors |
-| P2 | RFC 4648 §5: `encodeBase64URL`, `decodeBase64URL`, `measureBase64URL`, `isBase64URL` walking the url alphabet directly rather than substituting through §4 | open | | Census |
-| P3 | RFC 4648 §8: `encodeHex`, `decodeHex`, `measureHex`, `isHex` | open | | Census; Floors |
-| P4 | `encodeUTF8` onto the host `TextEncoder` after `isWellFormed` | open | | Floors; Host decoder readings |
-| P5 | ISO-8859-1: `encodeLatin1`, `decodeLatin1`, `isLatin1` | open | | Floors |
-| P6 | Windows-1252: `encodeWindows1252`, `decodeWindows1252`, `isWindows1252`, pure walk or host decoder | open | | Floors; Host decoder readings; Node build support |
-| P7 | UTF-16LE: `encodeUTF16LE`, `decodeUTF16LE` onto the host fatal decoder or a walk, `isUTF16LE` | open | | Floors; Host decoder readings |
-| P8 | Each guard asks its partial function or its measure, and what each allocates | open | | Census (`is*` rows) |
-| P9 | The guide's host statement ("Every function but `decodeUTF8` is pure ES") and § Where this package parts from WHATWG | open | | Node build support |
-| P10 | Proof: each 0.0.14 walk kept as a test oracle beside the rewritten export, with bench cases in `tests/src/core/helpers.bench.ts` | open | | the `decodeUTF8Oracle` precedent |
+| P1 | RFC 4648 §4: `encodeBase64`, `decodeBase64`, `measureBase64`, `isBase64` in counted walks over code tables | implement: encode writes ASCII codes into an owned `Uint8Array`, then `UTF8_DECODER.decode`; decode and measure walk a lookup keyed by code unit; `atob` excluded (it admits whitespace) | U1 | Floors 27.2× and 31.1× |
+| P2 | RFC 4648 §5: `encodeBase64URL`, `decodeBase64URL`, `measureBase64URL`, `isBase64URL` walking the url alphabet directly rather than substituting through §4 | implement: the §4 walk over `BASE64_URL_ALPHABET` and `BASE64_URL_LOOKUP`, no padding; `length % 4 === 1` refuses; `+`, `/`, and `=` refuse by table absence | U1 | Census |
+| P3 | RFC 4648 §8: `encodeHex`, `decodeHex`, `measureHex`, `isHex` | implement: ASCII codes then `UTF8_DECODER`; decode and measure over a code-keyed `HEX_LOOKUP` | U1 | Floors 25.3× and 4.4× |
+| P4 | `encodeUTF8` onto the host `TextEncoder` after `isWellFormed` | implement | U2 | Floors 42.2× |
+| P5 | ISO-8859-1: `encodeLatin1`, `decodeLatin1`, `isLatin1` | implement: encode by counted walk; decode widens each byte into an explicit little-endian pair, then `UTF16LE_DECODER` (host-endian independent, never a surrogate, so no `try`); chunked `String.fromCharCode(...chunk)` over an owned array is the fallback if U0 reads the widening route under the bar | U2 | Floors 9.2× and 21.4× |
+| P6 | Windows-1252: `encodeWindows1252`, `decodeWindows1252`, `isWindows1252`, pure walk or host decoder | implement the pure walk; exclude the `windows-1252` host decoder (a `small-icu` build throws at module load). Decode takes P5's route over `WINDOWS_1252_HIGH`; encode reads a written-out inverse table `WINDOWS_1252_BYTES`, proven the exact inverse by a test | U2 | Floors 8.6× and 5.8×; Node build support |
+| P7 | UTF-16LE: `encodeUTF16LE`, `decodeUTF16LE` onto the host fatal decoder or a walk, `isUTF16LE` | implement: encode by counted walk; decode through `UTF16LE_DECODER = new TextDecoder('utf-16le', { fatal: true, ignoreBOM: true })` in `decodeUTF8`'s exact shape (odd length refuses, length 0 answers `''`, shared and resizable views copied, `catch` answers `undefined`) | U2 | Floors 13.4× and 117.7×; Host decoder readings |
+| P8 | Each guard asks its partial function or its measure, and what each allocates | retain: each guard asks its partial function, so the guide's "cannot drift apart" holds by construction and every guard inherits its function's gain | | Census (`is*` rows) |
+| P9 | The guide's host statement ("Every function but `decodeUTF8` is pure ES") and § Where this package parts from WHATWG | implement: the host sentence names `TextEncoder` and the fatal `utf-8` and `utf-16le` decoders; § Where this package parts from WHATWG stays | U3 | Node build support |
+| P10 | Proof: each 0.0.14 walk kept as a test oracle beside the rewritten export, with bench cases in `tests/src/core/helpers.bench.ts` | implement: one `{export}Oracle` per export holding its 0.0.14 walk; `encodeUTF8Oracle` and `decodeUTF16LEOracle` repoint from the platform objects to their 0.0.14 walks, because the platform bodies become the code under test; one bench case per rewritten export at 4 MB and one on short input | U1, U2 | the `decodeUTF8Oracle` precedent |
+| P11 | Host floor: `engines.node` reads `>=22.18.0`, the floor of the runtime dependency `@orkestrel/contract` 0.0.28 and scaffold's `DEFAULT_ENGINES`, against the declared `>=22.12.0` | repair | U3 | installed manifests, 2026-12-03 |
+| P12 | `decodeLatin1`, `decodeWindows1252`, and `isWindows1252` read the caller's own iterator: a replaced iterator hangs or throws, and a detached view throws `TypeError` | repair red then green: read indexed bytes, length 0 answers `''` | U2 | objective lane § M5; U0 records red |
+
+### Design rulings
+
+- Tables: no sentinel. U0 reads two admitted forms against the probe's `Int8Array` tables: a frozen `Readonly<Record<number, number>>` keyed by code unit with only the alphabet's entries written out, and a frozen `ReadonlyArray<number | undefined>` through the alphabet's highest code. The record wins if it clears the P1 and P3 factors; the array is the fallback; if neither clears, the table form returns to the user.
+- Names: `BASE64_URL_ALPHABET`, `BASE64_URL_LOOKUP`, `UTF8_ENCODER`, `UTF16LE_DECODER`, and `WINDOWS_1252_BYTES` in `src/core/constants.ts`, internal, and listed in `tests/guides.test.ts` `INTERNAL`. `BASE64_LOOKUP` and `HEX_LOOKUP` keep their names under the code-unit key.
+- Every walk takes the § Bindings counted form, writes a typed array its function creates once per index in order, reads typed arrays with `?? 0`, and refuses with an early `return undefined`.
+- Inline duplication stays: a shared walk in `helpers.ts` would reach the barrel, and § Bounds refuses an added face.
+- `String.fromCharCode` stays out of source unless U0 sends P5 to its fallback; `apply` is refused (`strictBindCallApply` needs an `as`), and spread runs only over an owned array.
+- The platform-oracle cases whose assertions become unable to fail are retitled to the 0.0.14 walks they compare against, each ruled in its unit report.
+
+### Units
+
+| Unit | Rows | Role | Owns | After | Estimate (lane hours) |
+| ---- | ---- | ---- | ---- | ----- | --------------------- |
+| U0 | readings | `builder` | `tmp/baseline/5de538a` (a copy of the 5de538a `dist` made before any build), `tmp/probes/forms.ts`, its journals | none | 1.5 |
+| U1 | P1, P2, P3, P10 part | `builder` | `constants.ts` RFC 4648 region; `helpers.ts` RFC 4648 region with the three measures and their comments; `tests/setup.ts` RFC oracles and `WIDE_TEXTS`; their `tests/setup.test.ts` cases; the RFC cases in `helpers.test.ts`; the RFC bench cases | U0 | 3.5 |
+| U2 | P4, P5, P6, P7, P10 part, P12 | `builder` | `constants.ts` `UTF8_ENCODER`, `UTF16LE_DECODER`, `WINDOWS_1252_BYTES`; `helpers.ts` `encodeUTF8` and the Latin-1, Windows-1252, and UTF-16LE regions (`decodeUTF8` untouched); `tests/setup.ts` charset oracles, repoints, and `UTF16LE_MUTANTS`; their `tests/setup.test.ts` cases; the charset and indexed-read cases in `helpers.test.ts` and `validators.test.ts`; the charset bench cases | U0 | 4 |
+| U3 | P9, P11, `INTERNAL` | `opus`, subjective lane | `guides/codec.md`, `README.md`, the `helpers.bench.ts` header, `tests/guides.test.ts`, `package.json` `engines` | U1, U2 | 1 |
+| U4 | bar | `builder` writes `tmp/probes/bar.ts` and the plans; `verifier` runs `interleave.ts` | `tmp/` only | U1, U2 | 2 |
+
+U1 and U2 run in parallel worktrees based on the accepted main, each merging `--ff-only` to it first; each owns disjoint declarations in the shared files. Every unit runs format, lint, typecheck, and its project's tests on the touched scope, and probes each load-bearing line with `mutate.ts`. The falsify round reviews on Claude Opus 5.5.
 
 ## Performance bar
 
-The bar reads each rewritten export at 4,000,000 bytes or code units in an interleaved comparison against the 5de538a build with identical-side calibration (`orkestrel-harden` § Scripts, `interleave.ts`). The design round sets the factor per row from § Floors; `decodeUTF8`, `isUTF8`, and `measureUTF8` stay no slower beyond the calibrated spread.
+The bar reads each rewritten export at 4,000,000 bytes or code units in an interleaved comparison against `tmp/baseline/5de538a` with identical-side calibration (`orkestrel-harden` § Scripts, `interleave.ts`). Each factor is half the floor's in-run speedup, rounded down; halving covers the forms source takes that the floors did not run and the census's widest identical-side spread (47.7%).
+
+| Export | Factor |
+| ------ | ------ |
+| `encodeBase64`, `encodeBase64URL` | 13× |
+| `decodeBase64`, `decodeBase64URL`, `measureBase64URL`, `isBase64`, `isBase64URL` | 15× |
+| `measureBase64` | 13× |
+| `encodeHex` | 12× |
+| `decodeHex`, `isHex` | 2× |
+| `encodeUTF8` | 21× |
+| `encodeLatin1`, `isLatin1` | 4× |
+| `decodeLatin1` | 10× |
+| `encodeWindows1252` | 2× |
+| `decodeWindows1252`, `isWindows1252` | 4× |
+| `encodeUTF16LE` | 6× |
+| `decodeUTF16LE`, `isUTF16LE` | 58× |
+
+`decodeUTF8`, `isUTF8`, `measureUTF8`, and `measureHex` stay no slower beyond the calibrated spread. Every rewritten export also stays no slower beyond the spread on short input: a 32-byte digest for `encodeHex`, 16- to 48-byte tokens for the Base64 faces, and short texts for the charsets (`methods.md` § Revert a speed-only change). A rewrite that misses its factor reverts to its 0.0.14 walk and keeps its oracle and bench.
 
 ## Release bar
 
 A finding outside the claims blocks the release when it:
 
-- changes any answer an export gives for any input;
+- changes any answer an export gives for any input, outside the two exceptions § Bounds rules;
 - lets any input throw, hang, or cost superlinear time or memory;
 - makes a guide sentence or a TSDoc block false;
 - slows a row below its performance bar.
@@ -67,6 +107,9 @@ Every other finding enters § Deferrals.
 | Deferral | Reopen trigger |
 | -------- | -------------- |
 | `@orkestrel/server` pins `^0.0.13` in its local checkout | the server visit that adopts codec 0.0.15 |
+| Guards that ask their measures instead of their partial functions | a consumer reading where guard allocation costs something real under its load |
+| Firefox and WebKit readings of the `utf-16le` decoder and the chunk limit (only Chromium is installed here) | an engine installed, or a consumer reporting from one |
+| A README Requirements line naming the host decoders | a host without `fatal` reported |
 
 ## Open decisions
 
@@ -76,6 +119,7 @@ None recorded.
 
 - 5de538a adopts scaffold 0.0.154 and test 0.0.54; the release chain passes on that tree (`tmp/units/adopt-chain`).
 - Census and floors read 2026-12-03 on the 5de538a build.
+- The design round ran 2026-12-03 and is reconciled in § Claims. Next action: dispatch U0.
 
 ## Sequence
 

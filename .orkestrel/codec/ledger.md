@@ -6,3 +6,4 @@
 | 2026-12-03 | Adoption: scaffold 0.0.154 and test 0.0.54, release chain exit 0 | Orchestrator, Claude Opus 5.5 | 5de538a |
 | 2026-12-03 | Evidence: identical-side census, floors, host decoder readings on Node 22.23.4 and Chromium 153 | Orchestrator, Claude Opus 5.5 | `tmp/units/perf-evidence.md`, this plan |
 | 2026-12-03 | design-subjective and design-objective: design round, rows P1 to P10 | planner, Claude Opus 5.5 | the design reconciliation commit |
+| 2026-12-03 | Reconciliation: P1 to P10 ruled, P11 host floor and P12 iterator-read defect added, units U0 to U4, factors set; baseline build copied to `tmp/baseline/5de538a` | Orchestrator, Claude Opus 5.5 | this plan |
