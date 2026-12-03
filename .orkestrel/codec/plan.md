@@ -163,7 +163,9 @@ None recorded.
   - Claim 4: the ASCII population dropped every unit any alphabet holds, so the hex mutant admitting `g` as a pair's second digit survived. Repaired in 8621bba; the mutant fails the hex oracle sweep.
   - F1, the 11-face reading `u5-brief.md` step 4 names: dropped by message at the user's direction of 2026-12-03 (§ Performance bar, self-only ruling); the routed export's own reading stands in its place. F2: the `UTF8_ENCODE_LIMIT` TSDoc names only the lengths its journals read, repaired in 8621bba.
   - 8621bba, written by the Orchestrator: each of 3 `mutate.js` probes (the hex `g` mutant and a second `length` read in each encoder) fails one test, and each restored run passes (`tmp/probes/f6/`, `tmp/lane/cf6-*.journal`).
-- Next action: the closure check on 8621bba beside the release chain on it, then the publish on the user's one-time code.
+- The closure check on 8621bba (`tmp/units/closure-brief.md`, one `checker` lane on Claude Haiku 5.5) read finding 3 open on the plan's own wording; the recheck after the wording repair reads `VERDICT: PASS`. The release chain passes in a fresh clone of 8621bba (`tmp/units/steps-0015b/`), and msg's `check` and `test:src` (561) pass on the packed 0.0.15 (`tmp/lane/ccs2.journal`).
+- Released: `@orkestrel/codec@0.0.15` on 2026-12-03 from `tmp/rel15` (8621bba), on the user's one-time code. `window.js` reads the upload accepted and the registry tarball served; the registry's `dist.shasum` reads `932598fd8b9c26af89139d75826e9ab3f170f022`, the shasum of `tmp/packs/orkestrel-codec-0.0.15.tgz` (`tmp/units/publish--orkestrel-codec.log`).
+- Next action: msg adopts `^0.0.15` with html 0.0.21 (msg plan, U9-0).
 
 ## Sequence
 
