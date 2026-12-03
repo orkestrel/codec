@@ -1043,8 +1043,9 @@ describe('the counted walks — each answers what its shipped walk answered', ()
 		expect(encodeHex(bytes)).toBe('abcd')
 	})
 
-	// The RFC 4648 walks read code units by range, so each sweep also reads what the population
-	// reaches: the oracle must refuse some texts and admit others, or the comparison proves nothing.
+	// The RFC 4648 walks classify each code unit, through a value table or a range, so each sweep also
+	// reads what the population reaches: the oracle must refuse some texts and admit others, or the
+	// comparison proves nothing.
 	const rfcTexts = [
 		...SWEEP,
 		...HEX_SWEEP,

@@ -337,20 +337,24 @@ export const WIDE_FRAMES: ReadonlyArray<readonly [string, string, string]> = [
 ]
 
 /**
- * Carries every text that holds one code unit from U+0080 to U+FFFF whose low 8 bits are a Base64
- * or hex alphabet character, at each position of each {@link WIDE_FRAMES} group, framed by valid
- * characters.
+ * Carries every text that holds one code unit from U+0080 to U+00FF, or one from U+0100 to U+FFFF
+ * whose low 8 bits are a Base64 or hex alphabet character, at each position of each
+ * {@link WIDE_FRAMES} group, framed by valid characters.
  *
- * A walk that truncates or masks a code unit before it classifies admits such a text as the
- * alphabet character the mask leaves, so every decoder, measure, and guard owes each one a refusal.
- * The group `'0000'` is admitted by all three faces, so the unit is the only cause of a refusal.
+ * A walk that truncates or masks a code unit before it classifies admits a wide text as the
+ * alphabet character the mask leaves, and a walk whose value table stops short of 256 entries
+ * admits a unit from U+0080 to U+00FF, so every decoder, measure, and guard owes each one a
+ * refusal. The group `'0000'` is admitted by all three faces, so the unit is the only cause of a
+ * refusal.
  */
 export const WIDE_TEXTS: readonly string[] = Array.from(
 	{ length: 0x10000 - 0x80 },
 	(_, index) => index + 0x80,
 )
-	.filter((unit) =>
-		(RFC_STANDARD + RFC_URL + HEX_ALPHABET).includes(String.fromCharCode(unit & 0xff)),
+	.filter(
+		(unit) =>
+			unit <= 0xff ||
+			(RFC_STANDARD + RFC_URL + HEX_ALPHABET).includes(String.fromCharCode(unit & 0xff)),
 	)
 	.flatMap((unit) =>
 		WIDE_FRAMES.flatMap(([before, group, after]) =>
