@@ -1,6 +1,8 @@
 import {
+	buildBenchBytes,
 	buildBenchStrings,
 	buildBenchText,
+	RFC_BENCH_SIZE,
 	buildCodecTexts,
 	buildDraws,
 	buildRandomBytes,
@@ -21,17 +23,27 @@ import {
 	UTF8_TEXT_LIMIT,
 	decodeUTF16LEOracle,
 	decodeUTF8Oracle,
+	decodeBase64Oracle,
+	decodeBase64URLOracle,
+	decodeHexOracle,
+	encodeBase64Oracle,
+	encodeBase64URLOracle,
 	encodeHexOracle,
 	encodeUTF8Oracle,
 	measureBase64Oracle,
+	measureBase64URLOracle,
 	measureHexOracle,
 	measureUTF8Oracle,
+	HEX_NIBBLES,
 	HEX_OCTETS,
 	OCTETS,
 	RFC_STANDARD,
+	RFC_STANDARD_SEXTETS,
 	RFC_URL,
 	SEXTETS,
 	VECTORS,
+	WIDE_FRAMES,
+	WIDE_TEXTS,
 } from './setup.js'
 import { describe, expect, it } from 'vitest'
 
@@ -73,6 +85,56 @@ describe('setup tables', () => {
 			expect(text).toMatch(/^[0-9a-f]{2}$/u)
 			expect(Number.parseInt(text, 16)).toBe(index)
 		}
+	})
+
+	it('reads each alphabet character back to its index', () => {
+		expect(Object.keys(RFC_STANDARD_SEXTETS)).toHaveLength(64)
+		expect(Object.keys(HEX_NIBBLES)).toHaveLength(16)
+		for (const [index, character] of Array.from(RFC_STANDARD).entries()) {
+			expect(RFC_STANDARD_SEXTETS[character]).toBe(index)
+		}
+		for (const [index, character] of Array.from('0123456789abcdef').entries()) {
+			expect(HEX_NIBBLES[character]).toBe(index)
+		}
+		expect(HEX_NIBBLES['A']).toBeUndefined()
+		expect(RFC_STANDARD_SEXTETS['-']).toBeUndefined()
+	})
+
+	it('carries every masked alphabet code unit at each position of a framed group', () => {
+		const texts = new Set(WIDE_TEXTS)
+		const missing = Array.from(new Set(RFC_STANDARD + RFC_URL)).flatMap((character) =>
+			Array.from(
+				{ length: 0xff },
+				(_, index) => (index + 1) * 0x100 + character.charCodeAt(0),
+			).flatMap((unit) =>
+				Array.from({ length: 4 }, (_position, position) => ({
+					unit,
+					position,
+					text: '0000'.slice(0, position) + String.fromCharCode(unit) + '0000'.slice(position + 1),
+				}))
+					.flatMap((row) => [row.text, `${row.text}0000`, `0000${row.text}`])
+					.filter((text) => !texts.has(text)),
+			),
+		)
+
+		expect(missing).toEqual([])
+		expect(texts.size).toBe(WIDE_TEXTS.length)
+		expect(texts.has('0000')).toBe(false)
+		expect(
+			WIDE_TEXTS.every((text) => Array.from(text).some((character) => character > '\u007f')),
+		).toBe(true)
+	})
+
+	it('frames a wide code unit in a final group, a loop group, and each url tail', () => {
+		expect(WIDE_FRAMES).toEqual([
+			['', '0000', ''],
+			['', '0000', '0000'],
+			['0000', '0000', ''],
+			['0000', 'AA', ''],
+			['0000', '000', ''],
+		])
+		expect(WIDE_TEXTS).toContain('0000ŁA')
+		expect(WIDE_TEXTS).toContain('0000000İ')
 	})
 
 	it('carries Base64 vector spellings that the platform decodes to their bytes', () => {
@@ -171,6 +233,39 @@ describe('setup oracles', () => {
 	it('encodes bytes as lowercase hex digit pairs', () => {
 		expect(encodeHexOracle(new Uint8Array([0x00, 0x0f, 0xab, 0xff]))).toBe('000fabff')
 		expect(encodeHexOracle(new Uint8Array())).toBe('')
+	})
+
+	it('encodes and decodes every named vector through the Base64 oracles', () => {
+		for (const vector of VECTORS) {
+			const bytes = new Uint8Array(vector.bytes)
+
+			expect(encodeBase64Oracle(bytes), `${vector.name}`).toBe(vector.standard)
+			expect(encodeBase64URLOracle(bytes), `${vector.name}`).toBe(vector.url)
+			expect(decodeBase64Oracle(vector.standard), `${vector.name}`).toStrictEqual(bytes)
+			expect(decodeBase64URLOracle(vector.url), `${vector.name}`).toStrictEqual(bytes)
+			expect(measureBase64URLOracle(vector.url), `${vector.name}`).toBe(vector.bytes.length)
+		}
+	})
+
+	it('refuses the other face and a nonzero unused bit through the Base64 decode oracles', () => {
+		expect(decodeBase64Oracle('aa==')).toBeUndefined()
+		expect(decodeBase64Oracle('-_-_')).toBeUndefined()
+		expect(decodeBase64Oracle('aGk')).toBeUndefined()
+		expect(decodeBase64URLOracle('+/+/')).toBeUndefined()
+		expect(decodeBase64URLOracle('aGk=')).toBeUndefined()
+		expect(decodeBase64URLOracle('aa')).toBeUndefined()
+		expect(decodeBase64URLOracle('AQIDB')).toBeUndefined()
+		expect(measureBase64URLOracle('aGk=')).toBeUndefined()
+		expect(measureBase64URLOracle('aa')).toBeUndefined()
+		expect(measureBase64URLOracle('-_-_')).toBe(3)
+	})
+
+	it('decodes lowercase hex and refuses odd, uppercase, and prefixed text', () => {
+		expect(decodeHexOracle('00ff')).toStrictEqual(new Uint8Array([0x00, 0xff]))
+		expect(decodeHexOracle('')).toStrictEqual(new Uint8Array())
+		expect(decodeHexOracle('AB')).toBeUndefined()
+		expect(decodeHexOracle('a')).toBeUndefined()
+		expect(decodeHexOracle('0x')).toBeUndefined()
 	})
 
 	it('returns empty results for empty oracle inputs', () => {
@@ -305,5 +400,15 @@ describe('setup bench fixtures', () => {
 		expect(Math.min(...lengths)).toBe(1)
 		expect(Math.max(...lengths)).toBe(23)
 		expect(texts.every((text) => text.isWellFormed())).toBe(true)
+	})
+
+	it('builds the RFC 4648 bench bytes deterministically, carrying every octet value', () => {
+		const bytes = buildBenchBytes(4096)
+
+		expect(bytes).toHaveLength(4096)
+		expect(bytes).toStrictEqual(buildBenchBytes(4096))
+		expect(new Set(bytes).size).toBe(256)
+		expect(buildBenchBytes(0)).toHaveLength(0)
+		expect(RFC_BENCH_SIZE).toBe(4_000_000)
 	})
 })

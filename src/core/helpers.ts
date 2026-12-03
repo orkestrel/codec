@@ -1,24 +1,18 @@
 import {
 	BASE64_ALPHABET,
-	BASE64_LOOKUP,
+	BASE64_URL_ALPHABET,
 	HEX_ALPHABET,
-	HEX_LOOKUP,
 	UTF8_DECODER,
 	WINDOWS_1252_HIGH,
 } from './constants.js'
 
 // === The RFC 4648 codings
 //
-// One grammar per coding, and one canonical spelling per input. `decodeBase64` walks the §4 form
-// one four-character group at a time and refuses everything the group boundary does not admit: a
-// character outside BASE64_LOOKUP, a length off the boundary, padding anywhere but the end, and a
-// non-zero unused trailing bit. The §5 face is that same grammar under a two-character
-// substitution with the padding removed, so `encodeBase64URL` substitutes into the §4 output and
-// `decodeBase64URL` substitutes back and refuses the §4 characters before delegating. The §8 face
-// is a two-digit table walk with no padding and no unused bit to check, so its only refusals are
-// an odd length and a character outside HEX_LOOKUP — uppercase included, because HEX_LOOKUP holds
-// the lowercase spelling alone. Each guard answers exactly what its own decoder accepts, by asking
-// it, so the two cannot drift.
+// Each face walks its own grammar over code units and carries its own classification, because a
+// shared helper here would reach the barrel. Every walk refuses a code unit outside its alphabet,
+// those above 0x7F included, before it reads another. The §4 walk refuses a length off the group
+// boundary, padding anywhere but the end, and a non-zero unused trailing bit; the §5 walk takes no
+// padding and refuses a length of 4k + 1; the §8 walk refuses an odd length and an uppercase digit.
 
 /**
  * Encodes a byte sequence as standard padded Base64, in the RFC 4648 §4 alphabet (`+`, `/`) with
@@ -39,19 +33,28 @@ import {
  * ```
  */
 export function encodeBase64(bytes: Uint8Array): string {
-	const groups = Array.from({ length: Math.ceil(bytes.length / 3) }, (_, group) => {
-		const index = group * 3
-		const second = bytes[index + 1]
-		const third = bytes[index + 2]
-		const value = ((bytes[index] ?? 0) << 16) | ((second ?? 0) << 8) | (third ?? 0)
-		return [
-			BASE64_ALPHABET.charAt((value >> 18) & 0x3f),
-			BASE64_ALPHABET.charAt((value >> 12) & 0x3f),
-			second === undefined ? '=' : BASE64_ALPHABET.charAt((value >> 6) & 0x3f),
-			third === undefined ? '=' : BASE64_ALPHABET.charAt(value & 0x3f),
-		].join('')
-	})
-	return groups.join('')
+	const alphabet = BASE64_ALPHABET
+	const rest = bytes.length % 3
+	const whole = bytes.length - rest
+	const codes = new Uint8Array(Math.ceil(bytes.length / 3) * 4)
+	let cursor = 0
+	for (let index = 0; index < whole; index += 3) {
+		const value =
+			((bytes[index] ?? 0) << 16) | ((bytes[index + 1] ?? 0) << 8) | (bytes[index + 2] ?? 0)
+		codes[cursor] = alphabet.charCodeAt(value >> 18)
+		codes[cursor + 1] = alphabet.charCodeAt((value >> 12) & 0x3f)
+		codes[cursor + 2] = alphabet.charCodeAt((value >> 6) & 0x3f)
+		codes[cursor + 3] = alphabet.charCodeAt(value & 0x3f)
+		cursor += 4
+	}
+	if (rest > 0) {
+		const value = ((bytes[whole] ?? 0) << 16) | (rest === 2 ? (bytes[whole + 1] ?? 0) << 8 : 0)
+		codes[cursor] = alphabet.charCodeAt(value >> 18)
+		codes[cursor + 1] = alphabet.charCodeAt((value >> 12) & 0x3f)
+		codes[cursor + 2] = rest === 2 ? alphabet.charCodeAt((value >> 6) & 0x3f) : 0x3d
+		codes[cursor + 3] = 0x3d
+	}
+	return UTF8_DECODER.decode(codes)
 }
 
 /**
@@ -78,23 +81,134 @@ export function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined 
 	if (text.length % 4 !== 0) return undefined
 	const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0
 	const bytes = new Uint8Array((text.length / 4) * 3 - padding)
-	for (const group of Array.from({ length: text.length / 4 }).keys()) {
-		const index = group * 4
-		const cursor = group * 3
-		const tail = text.length - index === 4 ? padding : 0
-		const first = BASE64_LOOKUP[text.charAt(index)]
-		const second = BASE64_LOOKUP[text.charAt(index + 1)]
-		const third = tail === 2 ? 0 : BASE64_LOOKUP[text.charAt(index + 2)]
-		const fourth = tail === 0 ? BASE64_LOOKUP[text.charAt(index + 3)] : 0
+	if (text.length === 0) return bytes
+	const last = text.length - 4
+	let cursor = 0
+	for (let index = 0; index < last; index += 4) {
+		const a = text.charCodeAt(index)
+		const b = text.charCodeAt(index + 1)
+		const c = text.charCodeAt(index + 2)
+		const d = text.charCodeAt(index + 3)
+		const first =
+			a >= 0x41 && a <= 0x5a
+				? a - 0x41
+				: a >= 0x61 && a <= 0x7a
+					? a - 0x47
+					: a >= 0x30 && a <= 0x39
+						? a + 4
+						: a === 0x2b
+							? 62
+							: a === 0x2f
+								? 63
+								: undefined
+		const second =
+			b >= 0x41 && b <= 0x5a
+				? b - 0x41
+				: b >= 0x61 && b <= 0x7a
+					? b - 0x47
+					: b >= 0x30 && b <= 0x39
+						? b + 4
+						: b === 0x2b
+							? 62
+							: b === 0x2f
+								? 63
+								: undefined
+		const third =
+			c >= 0x41 && c <= 0x5a
+				? c - 0x41
+				: c >= 0x61 && c <= 0x7a
+					? c - 0x47
+					: c >= 0x30 && c <= 0x39
+						? c + 4
+						: c === 0x2b
+							? 62
+							: c === 0x2f
+								? 63
+								: undefined
+		const fourth =
+			d >= 0x41 && d <= 0x5a
+				? d - 0x41
+				: d >= 0x61 && d <= 0x7a
+					? d - 0x47
+					: d >= 0x30 && d <= 0x39
+						? d + 4
+						: d === 0x2b
+							? 62
+							: d === 0x2f
+								? 63
+								: undefined
 		if (first === undefined || second === undefined) return undefined
 		if (third === undefined || fourth === undefined) return undefined
-		if (tail === 2 && (second & 0x0f) !== 0) return undefined
-		if (tail === 1 && (third & 0x03) !== 0) return undefined
 		const value = (first << 18) | (second << 12) | (third << 6) | fourth
-		bytes[cursor] = (value >> 16) & 0xff
-		if (tail < 2) bytes[cursor + 1] = (value >> 8) & 0xff
-		if (tail === 0) bytes[cursor + 2] = value & 0xff
+		bytes[cursor] = value >> 16
+		bytes[cursor + 1] = value >> 8
+		bytes[cursor + 2] = value
+		cursor += 3
 	}
+	const a = text.charCodeAt(last)
+	const b = text.charCodeAt(last + 1)
+	const c = text.charCodeAt(last + 2)
+	const d = text.charCodeAt(last + 3)
+	const first =
+		a >= 0x41 && a <= 0x5a
+			? a - 0x41
+			: a >= 0x61 && a <= 0x7a
+				? a - 0x47
+				: a >= 0x30 && a <= 0x39
+					? a + 4
+					: a === 0x2b
+						? 62
+						: a === 0x2f
+							? 63
+							: undefined
+	const second =
+		b >= 0x41 && b <= 0x5a
+			? b - 0x41
+			: b >= 0x61 && b <= 0x7a
+				? b - 0x47
+				: b >= 0x30 && b <= 0x39
+					? b + 4
+					: b === 0x2b
+						? 62
+						: b === 0x2f
+							? 63
+							: undefined
+	const third =
+		padding === 2
+			? 0
+			: c >= 0x41 && c <= 0x5a
+				? c - 0x41
+				: c >= 0x61 && c <= 0x7a
+					? c - 0x47
+					: c >= 0x30 && c <= 0x39
+						? c + 4
+						: c === 0x2b
+							? 62
+							: c === 0x2f
+								? 63
+								: undefined
+	const fourth =
+		padding !== 0
+			? 0
+			: d >= 0x41 && d <= 0x5a
+				? d - 0x41
+				: d >= 0x61 && d <= 0x7a
+					? d - 0x47
+					: d >= 0x30 && d <= 0x39
+						? d + 4
+						: d === 0x2b
+							? 62
+							: d === 0x2f
+								? 63
+								: undefined
+	if (first === undefined || second === undefined) return undefined
+	if (third === undefined || fourth === undefined) return undefined
+	if (padding === 2 && (second & 0x0f) !== 0) return undefined
+	if (padding === 1 && (third & 0x03) !== 0) return undefined
+	const value = (first << 18) | (second << 12) | (third << 6) | fourth
+	bytes[cursor] = value >> 16
+	if (padding < 2) bytes[cursor + 1] = value >> 8
+	if (padding === 0) bytes[cursor + 2] = value
 	return bytes
 }
 
@@ -104,8 +218,8 @@ export function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined 
  * {@link decodeBase64URL} accepts. Total: encoding cannot fail.
  *
  * @remarks
- * The bytes reach that text as the {@link encodeBase64} output under the alphabet substitution,
- * with the `=` padding dropped.
+ * The walk reads the §5 alphabet directly and writes no padding: a final group of one byte
+ * writes two characters, and a final group of two bytes writes three.
  *
  * @param bytes - The bytes to encode.
  * @returns The canonical unpadded base64url text.
@@ -116,7 +230,27 @@ export function decodeBase64(text: string): Uint8Array<ArrayBuffer> | undefined 
  * ```
  */
 export function encodeBase64URL(bytes: Uint8Array): string {
-	return encodeBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+	const alphabet = BASE64_URL_ALPHABET
+	const rest = bytes.length % 3
+	const whole = bytes.length - rest
+	const codes = new Uint8Array(Math.floor(bytes.length / 3) * 4 + (rest === 0 ? 0 : rest + 1))
+	let cursor = 0
+	for (let index = 0; index < whole; index += 3) {
+		const value =
+			((bytes[index] ?? 0) << 16) | ((bytes[index + 1] ?? 0) << 8) | (bytes[index + 2] ?? 0)
+		codes[cursor] = alphabet.charCodeAt(value >> 18)
+		codes[cursor + 1] = alphabet.charCodeAt((value >> 12) & 0x3f)
+		codes[cursor + 2] = alphabet.charCodeAt((value >> 6) & 0x3f)
+		codes[cursor + 3] = alphabet.charCodeAt(value & 0x3f)
+		cursor += 4
+	}
+	if (rest > 0) {
+		const value = ((bytes[whole] ?? 0) << 16) | (rest === 2 ? (bytes[whole + 1] ?? 0) << 8 : 0)
+		codes[cursor] = alphabet.charCodeAt(value >> 18)
+		codes[cursor + 1] = alphabet.charCodeAt((value >> 12) & 0x3f)
+		if (rest === 2) codes[cursor + 2] = alphabet.charCodeAt((value >> 6) & 0x3f)
+	}
+	return UTF8_DECODER.decode(codes)
 }
 
 /**
@@ -139,10 +273,121 @@ export function encodeBase64URL(bytes: Uint8Array): string {
  * ```
  */
 export function decodeBase64URL(text: string): Uint8Array<ArrayBuffer> | undefined {
-	if (text.includes('+') || text.includes('/') || text.includes('=')) return undefined
-	const standard = text.replaceAll('-', '+').replaceAll('_', '/')
-	const remainder = standard.length % 4
-	return decodeBase64(remainder === 0 ? standard : standard + '='.repeat(4 - remainder))
+	const remainder = text.length % 4
+	if (remainder === 1) return undefined
+	const whole = text.length - remainder
+	const bytes = new Uint8Array((whole / 4) * 3 + (remainder === 0 ? 0 : remainder - 1))
+	let cursor = 0
+	for (let index = 0; index < whole; index += 4) {
+		const a = text.charCodeAt(index)
+		const b = text.charCodeAt(index + 1)
+		const c = text.charCodeAt(index + 2)
+		const d = text.charCodeAt(index + 3)
+		const first =
+			a >= 0x41 && a <= 0x5a
+				? a - 0x41
+				: a >= 0x61 && a <= 0x7a
+					? a - 0x47
+					: a >= 0x30 && a <= 0x39
+						? a + 4
+						: a === 0x2d
+							? 62
+							: a === 0x5f
+								? 63
+								: undefined
+		const second =
+			b >= 0x41 && b <= 0x5a
+				? b - 0x41
+				: b >= 0x61 && b <= 0x7a
+					? b - 0x47
+					: b >= 0x30 && b <= 0x39
+						? b + 4
+						: b === 0x2d
+							? 62
+							: b === 0x5f
+								? 63
+								: undefined
+		const third =
+			c >= 0x41 && c <= 0x5a
+				? c - 0x41
+				: c >= 0x61 && c <= 0x7a
+					? c - 0x47
+					: c >= 0x30 && c <= 0x39
+						? c + 4
+						: c === 0x2d
+							? 62
+							: c === 0x5f
+								? 63
+								: undefined
+		const fourth =
+			d >= 0x41 && d <= 0x5a
+				? d - 0x41
+				: d >= 0x61 && d <= 0x7a
+					? d - 0x47
+					: d >= 0x30 && d <= 0x39
+						? d + 4
+						: d === 0x2d
+							? 62
+							: d === 0x5f
+								? 63
+								: undefined
+		if (first === undefined || second === undefined) return undefined
+		if (third === undefined || fourth === undefined) return undefined
+		const value = (first << 18) | (second << 12) | (third << 6) | fourth
+		bytes[cursor] = value >> 16
+		bytes[cursor + 1] = value >> 8
+		bytes[cursor + 2] = value
+		cursor += 3
+	}
+	if (remainder === 0) return bytes
+	const a = text.charCodeAt(whole)
+	const b = text.charCodeAt(whole + 1)
+	const c = text.charCodeAt(whole + 2)
+	const first =
+		a >= 0x41 && a <= 0x5a
+			? a - 0x41
+			: a >= 0x61 && a <= 0x7a
+				? a - 0x47
+				: a >= 0x30 && a <= 0x39
+					? a + 4
+					: a === 0x2d
+						? 62
+						: a === 0x5f
+							? 63
+							: undefined
+	const second =
+		b >= 0x41 && b <= 0x5a
+			? b - 0x41
+			: b >= 0x61 && b <= 0x7a
+				? b - 0x47
+				: b >= 0x30 && b <= 0x39
+					? b + 4
+					: b === 0x2d
+						? 62
+						: b === 0x5f
+							? 63
+							: undefined
+	const third =
+		remainder === 2
+			? 0
+			: c >= 0x41 && c <= 0x5a
+				? c - 0x41
+				: c >= 0x61 && c <= 0x7a
+					? c - 0x47
+					: c >= 0x30 && c <= 0x39
+						? c + 4
+						: c === 0x2d
+							? 62
+							: c === 0x5f
+								? 63
+								: undefined
+	if (first === undefined || second === undefined || third === undefined) return undefined
+	if (remainder === 2 && (second & 0x0f) !== 0) return undefined
+	if (remainder === 3 && (third & 0x03) !== 0) return undefined
+	const value = (first << 18) | (second << 12) | (third << 6)
+	bytes[cursor] = value >> 16
+	if (remainder === 3) bytes[cursor + 1] = value >> 8
+	return bytes
 }
 
 /**
@@ -164,12 +409,14 @@ export function decodeBase64URL(text: string): Uint8Array<ArrayBuffer> | undefin
  * ```
  */
 export function encodeHex(bytes: Uint8Array): string {
-	let text = ''
+	const alphabet = HEX_ALPHABET
+	const codes = new Uint8Array(bytes.length * 2)
 	for (let index = 0; index < bytes.length; index++) {
 		const byte = bytes[index] ?? 0
-		text += HEX_ALPHABET.charAt(byte >> 4) + HEX_ALPHABET.charAt(byte & 0x0f)
+		codes[index * 2] = alphabet.charCodeAt(byte >> 4)
+		codes[index * 2 + 1] = alphabet.charCodeAt(byte & 0x0f)
 	}
-	return text
+	return UTF8_DECODER.decode(codes)
 }
 
 /**
@@ -194,12 +441,13 @@ export function encodeHex(bytes: Uint8Array): string {
 export function decodeHex(text: string): Uint8Array<ArrayBuffer> | undefined {
 	if (text.length % 2 !== 0) return undefined
 	const bytes = new Uint8Array(text.length / 2)
-	for (const position of bytes.keys()) {
-		const index = position * 2
-		const high = HEX_LOOKUP[text.charAt(index)]
-		const low = HEX_LOOKUP[text.charAt(index + 1)]
+	for (let index = 0; index < bytes.length; index++) {
+		const a = text.charCodeAt(index * 2)
+		const b = text.charCodeAt(index * 2 + 1)
+		const high = a >= 0x30 && a <= 0x39 ? a - 0x30 : a >= 0x61 && a <= 0x66 ? a - 0x57 : undefined
+		const low = b >= 0x30 && b <= 0x39 ? b - 0x30 : b >= 0x61 && b <= 0x66 ? b - 0x57 : undefined
 		if (high === undefined || low === undefined) return undefined
-		bytes[index / 2] = (high << 4) | low
+		bytes[index] = (high << 4) | low
 	}
 	return bytes
 }
@@ -212,11 +460,10 @@ export function decodeHex(text: string): Uint8Array<ArrayBuffer> | undefined {
 // wire text and count the native bytes their decoders would allocate; UTF-8's wire form is bytes,
 // so `measureUTF8` takes native text and counts the wire bytes `encodeUTF8` would write. Every one
 // of them walks the same grammar its partner walks and allocates no output buffer, which is the
-// whole reason it exists: a measure that decodes has measured nothing. `measureBase64` and
-// `measureHex` therefore repeat the §4 and §8 walks rather than calling their decoders,
-// `measureBase64URL` carries the §5 substitution over `measureBase64` exactly as
-// `decodeBase64URL` carries it over `decodeBase64`, and `measureUTF8` walks the code units rather
-// than calling `encodeUTF8`, so no measure reaches the function it answers for. The law sweeps in
+// whole reason it exists: a measure that decodes has measured nothing. `measureBase64`,
+// `measureBase64URL`, and `measureHex` therefore repeat the §4, §5, and §8 walks rather than
+// calling their decoders, and `measureUTF8` walks the code units rather than calling
+// `encodeUTF8`, so no measure reaches the function it answers for. The law sweeps in
 // tests/src/core/helpers.test.ts hold each measure against that function, two independent walks
 // per face.
 
@@ -243,17 +490,124 @@ export function decodeHex(text: string): Uint8Array<ArrayBuffer> | undefined {
 export function measureBase64(text: string): number | undefined {
 	if (text.length % 4 !== 0) return undefined
 	const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0
-	for (let index = 0; index < text.length; index += 4) {
-		const tail = text.length - index === 4 ? padding : 0
-		const first = BASE64_LOOKUP[text.charAt(index)]
-		const second = BASE64_LOOKUP[text.charAt(index + 1)]
-		const third = tail === 2 ? 0 : BASE64_LOOKUP[text.charAt(index + 2)]
-		const fourth = tail === 0 ? BASE64_LOOKUP[text.charAt(index + 3)] : 0
+	if (text.length === 0) return 0
+	const last = text.length - 4
+	for (let index = 0; index < last; index += 4) {
+		const a = text.charCodeAt(index)
+		const b = text.charCodeAt(index + 1)
+		const c = text.charCodeAt(index + 2)
+		const d = text.charCodeAt(index + 3)
+		const first =
+			a >= 0x41 && a <= 0x5a
+				? a - 0x41
+				: a >= 0x61 && a <= 0x7a
+					? a - 0x47
+					: a >= 0x30 && a <= 0x39
+						? a + 4
+						: a === 0x2b
+							? 62
+							: a === 0x2f
+								? 63
+								: undefined
+		const second =
+			b >= 0x41 && b <= 0x5a
+				? b - 0x41
+				: b >= 0x61 && b <= 0x7a
+					? b - 0x47
+					: b >= 0x30 && b <= 0x39
+						? b + 4
+						: b === 0x2b
+							? 62
+							: b === 0x2f
+								? 63
+								: undefined
+		const third =
+			c >= 0x41 && c <= 0x5a
+				? c - 0x41
+				: c >= 0x61 && c <= 0x7a
+					? c - 0x47
+					: c >= 0x30 && c <= 0x39
+						? c + 4
+						: c === 0x2b
+							? 62
+							: c === 0x2f
+								? 63
+								: undefined
+		const fourth =
+			d >= 0x41 && d <= 0x5a
+				? d - 0x41
+				: d >= 0x61 && d <= 0x7a
+					? d - 0x47
+					: d >= 0x30 && d <= 0x39
+						? d + 4
+						: d === 0x2b
+							? 62
+							: d === 0x2f
+								? 63
+								: undefined
 		if (first === undefined || second === undefined) return undefined
 		if (third === undefined || fourth === undefined) return undefined
-		if (tail === 2 && (second & 0x0f) !== 0) return undefined
-		if (tail === 1 && (third & 0x03) !== 0) return undefined
 	}
+	const a = text.charCodeAt(last)
+	const b = text.charCodeAt(last + 1)
+	const c = text.charCodeAt(last + 2)
+	const d = text.charCodeAt(last + 3)
+	const first =
+		a >= 0x41 && a <= 0x5a
+			? a - 0x41
+			: a >= 0x61 && a <= 0x7a
+				? a - 0x47
+				: a >= 0x30 && a <= 0x39
+					? a + 4
+					: a === 0x2b
+						? 62
+						: a === 0x2f
+							? 63
+							: undefined
+	const second =
+		b >= 0x41 && b <= 0x5a
+			? b - 0x41
+			: b >= 0x61 && b <= 0x7a
+				? b - 0x47
+				: b >= 0x30 && b <= 0x39
+					? b + 4
+					: b === 0x2b
+						? 62
+						: b === 0x2f
+							? 63
+							: undefined
+	const third =
+		padding === 2
+			? 0
+			: c >= 0x41 && c <= 0x5a
+				? c - 0x41
+				: c >= 0x61 && c <= 0x7a
+					? c - 0x47
+					: c >= 0x30 && c <= 0x39
+						? c + 4
+						: c === 0x2b
+							? 62
+							: c === 0x2f
+								? 63
+								: undefined
+	const fourth =
+		padding !== 0
+			? 0
+			: d >= 0x41 && d <= 0x5a
+				? d - 0x41
+				: d >= 0x61 && d <= 0x7a
+					? d - 0x47
+					: d >= 0x30 && d <= 0x39
+						? d + 4
+						: d === 0x2b
+							? 62
+							: d === 0x2f
+								? 63
+								: undefined
+	if (first === undefined || second === undefined) return undefined
+	if (third === undefined || fourth === undefined) return undefined
+	if (padding === 2 && (second & 0x0f) !== 0) return undefined
+	if (padding === 1 && (third & 0x03) !== 0) return undefined
 	return (text.length / 4) * 3 - padding
 }
 
@@ -263,11 +617,10 @@ export function measureBase64(text: string): number | undefined {
  *
  * @remarks
  * Keeps the sound triple `measureBase64URL(text) === decodeBase64URL(text)?.length` for every
- * string, walking the full RFC 4648 §5 grammar — the `+`, `/`, and `=` the url face refuses
- * outright, the length residue padding completes, the alphabet membership, and the unused trailing
- * bits. Leaving the decoded bytes unallocated is its reason to exist, so it reads the §5 face the
- * way {@link decodeBase64URL} reads it and lands on {@link measureBase64} rather than on a
- * decoder. `undefined` is the only failure mode; nothing here throws.
+ * string, walking the full RFC 4648 §5 grammar — the url alphabet, which holds no `+`, `/`, or
+ * `=`, a length that is not 4k + 1, and the unused trailing bits. Leaving the decoded bytes
+ * unallocated is its reason to exist, so it repeats the walk of {@link decodeBase64URL} rather
+ * than asking it. `undefined` is the only failure mode; nothing here throws.
  *
  * @param text - The text to measure.
  * @returns The decoded byte length, or `undefined` when `text` is not canonical §5 base64url.
@@ -279,10 +632,111 @@ export function measureBase64(text: string): number | undefined {
  * ```
  */
 export function measureBase64URL(text: string): number | undefined {
-	if (text.includes('+') || text.includes('/') || text.includes('=')) return undefined
-	const standard = text.replaceAll('-', '+').replaceAll('_', '/')
-	const remainder = standard.length % 4
-	return measureBase64(remainder === 0 ? standard : standard + '='.repeat(4 - remainder))
+	const remainder = text.length % 4
+	if (remainder === 1) return undefined
+	const whole = text.length - remainder
+	for (let index = 0; index < whole; index += 4) {
+		const a = text.charCodeAt(index)
+		const b = text.charCodeAt(index + 1)
+		const c = text.charCodeAt(index + 2)
+		const d = text.charCodeAt(index + 3)
+		const first =
+			a >= 0x41 && a <= 0x5a
+				? a - 0x41
+				: a >= 0x61 && a <= 0x7a
+					? a - 0x47
+					: a >= 0x30 && a <= 0x39
+						? a + 4
+						: a === 0x2d
+							? 62
+							: a === 0x5f
+								? 63
+								: undefined
+		const second =
+			b >= 0x41 && b <= 0x5a
+				? b - 0x41
+				: b >= 0x61 && b <= 0x7a
+					? b - 0x47
+					: b >= 0x30 && b <= 0x39
+						? b + 4
+						: b === 0x2d
+							? 62
+							: b === 0x5f
+								? 63
+								: undefined
+		const third =
+			c >= 0x41 && c <= 0x5a
+				? c - 0x41
+				: c >= 0x61 && c <= 0x7a
+					? c - 0x47
+					: c >= 0x30 && c <= 0x39
+						? c + 4
+						: c === 0x2d
+							? 62
+							: c === 0x5f
+								? 63
+								: undefined
+		const fourth =
+			d >= 0x41 && d <= 0x5a
+				? d - 0x41
+				: d >= 0x61 && d <= 0x7a
+					? d - 0x47
+					: d >= 0x30 && d <= 0x39
+						? d + 4
+						: d === 0x2d
+							? 62
+							: d === 0x5f
+								? 63
+								: undefined
+		if (first === undefined || second === undefined) return undefined
+		if (third === undefined || fourth === undefined) return undefined
+	}
+	if (remainder === 0) return (whole / 4) * 3
+	const a = text.charCodeAt(whole)
+	const b = text.charCodeAt(whole + 1)
+	const c = text.charCodeAt(whole + 2)
+	const first =
+		a >= 0x41 && a <= 0x5a
+			? a - 0x41
+			: a >= 0x61 && a <= 0x7a
+				? a - 0x47
+				: a >= 0x30 && a <= 0x39
+					? a + 4
+					: a === 0x2d
+						? 62
+						: a === 0x5f
+							? 63
+							: undefined
+	const second =
+		b >= 0x41 && b <= 0x5a
+			? b - 0x41
+			: b >= 0x61 && b <= 0x7a
+				? b - 0x47
+				: b >= 0x30 && b <= 0x39
+					? b + 4
+					: b === 0x2d
+						? 62
+						: b === 0x5f
+							? 63
+							: undefined
+	const third =
+		remainder === 2
+			? 0
+			: c >= 0x41 && c <= 0x5a
+				? c - 0x41
+				: c >= 0x61 && c <= 0x7a
+					? c - 0x47
+					: c >= 0x30 && c <= 0x39
+						? c + 4
+						: c === 0x2d
+							? 62
+							: c === 0x5f
+								? 63
+								: undefined
+	if (first === undefined || second === undefined || third === undefined) return undefined
+	if (remainder === 2 && (second & 0x0f) !== 0) return undefined
+	if (remainder === 3 && (third & 0x03) !== 0) return undefined
+	return (whole / 4) * 3 + remainder - 1
 }
 
 /**
@@ -308,7 +762,8 @@ export function measureBase64URL(text: string): number | undefined {
 export function measureHex(text: string): number | undefined {
 	if (text.length % 2 !== 0) return undefined
 	for (let index = 0; index < text.length; index++) {
-		if (HEX_LOOKUP[text.charAt(index)] === undefined) return undefined
+		const code = text.charCodeAt(index)
+		if (!(code >= 0x30 && code <= 0x39) && !(code >= 0x61 && code <= 0x66)) return undefined
 	}
 	return text.length / 2
 }

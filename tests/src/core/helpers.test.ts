@@ -35,12 +35,19 @@ import {
 	createEmptiedViews,
 	createIteratedBytes,
 	createShrinkingBytes,
+	decodeBase64Oracle,
+	decodeBase64URLOracle,
+	decodeHexOracle,
+	encodeBase64Oracle,
+	encodeBase64URLOracle,
 	encodeHexOracle,
 	encodeUTF8Oracle,
 	measureBase64Oracle,
+	measureBase64URLOracle,
 	measureHexOracle,
 	measureUTF8Oracle,
 	SURROGATE_TEXTS,
+	WIDE_TEXTS,
 	HEX_MEASURE_TEXTS,
 	HEX_MEASURES,
 	HEX_OCTETS,
@@ -362,8 +369,8 @@ describe('the alphabets', () => {
 		}
 	})
 
-	// The hex oracle is the language's own radix conversion, which knows nothing about HEX_LOOKUP,
-	// so a table entry that drifts from the specification disagrees with it in both directions.
+	// The hex oracle is the language's own radix conversion, which knows nothing about the package's alphabets,
+	// so a range that drifts from the specification disagrees with it in both directions.
 	it('spells every octet the way the radix oracle spells it', () => {
 		for (const value of OCTETS) {
 			expect(encodeHex(new Uint8Array([value])), `byte ${value}`).toBe(HEX_OCTETS[value])
@@ -1020,5 +1027,153 @@ describe('the counted walks — each answers what its shipped walk answered', ()
 		const bytes = createIteratedBytes([0xab, 0xcd], [0x01])
 
 		expect(encodeHex(bytes)).toBe('abcd')
+	})
+
+	// The RFC 4648 walks read code units by range, so each sweep also reads what the population
+	// reaches: the oracle must refuse some texts and admit others, or the comparison proves nothing.
+	const rfcTexts = [
+		...SWEEP,
+		...HEX_SWEEP,
+		...MEASURE_MUTANTS,
+		...MEASURE_TEXTS,
+		...HEX_MEASURE_TEXTS,
+		...WIDE_TEXTS,
+	]
+	const rfcBuffers = [
+		...Array.from({ length: OCTETS.length + 1 }, (_, length) => OCTETS.slice(0, length)),
+		...Array.from({ length: OCTETS.length }, (_, start) => OCTETS.subarray(start)),
+		...UTF8_RANDOM,
+		...UTF8_MUTANTS,
+	]
+
+	it('decodes every Base64 text the way the shipped walk does', () => {
+		const answers = rfcTexts.map((text) => ({
+			text,
+			ours: String(decodeBase64(text)),
+			theirs: String(decodeBase64Oracle(text)),
+		}))
+
+		expect(answers.filter((row) => row.ours !== row.theirs)).toEqual([])
+		expect(answers.filter((row) => row.theirs === 'undefined').length).toBeGreaterThan(0)
+		expect(answers.filter((row) => row.theirs !== 'undefined').length).toBeGreaterThan(0)
+	})
+
+	it('decodes every base64url text the way the shipped walk does', () => {
+		const answers = rfcTexts.map((text) => ({
+			text,
+			ours: String(decodeBase64URL(text)),
+			theirs: String(decodeBase64URLOracle(text)),
+		}))
+
+		expect(answers.filter((row) => row.ours !== row.theirs)).toEqual([])
+		expect(answers.filter((row) => row.theirs === 'undefined').length).toBeGreaterThan(0)
+		expect(answers.filter((row) => row.theirs !== 'undefined').length).toBeGreaterThan(0)
+	})
+
+	it('decodes every hex text the way the shipped walk does', () => {
+		const answers = rfcTexts.map((text) => ({
+			text,
+			ours: String(decodeHex(text)),
+			theirs: String(decodeHexOracle(text)),
+		}))
+
+		expect(answers.filter((row) => row.ours !== row.theirs)).toEqual([])
+		expect(answers.filter((row) => row.theirs === 'undefined').length).toBeGreaterThan(0)
+		expect(answers.filter((row) => row.theirs !== 'undefined').length).toBeGreaterThan(0)
+	})
+
+	it('measures every base64url text the way the shipped walk does', () => {
+		const answers = rfcTexts.map((text) => ({
+			text,
+			ours: measureBase64URL(text),
+			theirs: measureBase64URLOracle(text),
+		}))
+
+		expect(answers.filter((row) => row.ours !== row.theirs)).toEqual([])
+		expect(answers.filter((row) => row.theirs === undefined).length).toBeGreaterThan(0)
+		expect(answers.filter((row) => (row.theirs ?? 0) > 3).length).toBeGreaterThan(0)
+	})
+
+	it('measures every hex and Base64 text of the wider populations the way the shipped walk does', () => {
+		const drift = rfcTexts.filter(
+			(text) =>
+				measureHex(text) !== measureHexOracle(text) ||
+				measureBase64(text) !== measureBase64Oracle(text),
+		)
+
+		expect(drift).toEqual([])
+	})
+
+	it('encodes every byte buffer as Base64 and base64url the way the shipped walks do', () => {
+		const drift = rfcBuffers.filter(
+			(bytes) =>
+				encodeBase64(bytes) !== encodeBase64Oracle(bytes) ||
+				encodeBase64URL(bytes) !== encodeBase64URLOracle(bytes) ||
+				encodeHex(bytes) !== encodeHexOracle(bytes),
+		)
+
+		expect(rfcBuffers.length).toBeGreaterThan(OCTETS.length)
+		expect(drift).toEqual([])
+		expect(encodeBase64(OCTETS.subarray(253))).toBe('/f7/')
+		expect(encodeBase64URL(OCTETS.subarray(254))).toBe('_v8')
+	})
+
+	it('refuses every code unit above 0x7F in each decoder, measure, and guard', () => {
+		const admitted = WIDE_TEXTS.filter(
+			(text) =>
+				decodeBase64(text) !== undefined ||
+				decodeBase64URL(text) !== undefined ||
+				decodeHex(text) !== undefined ||
+				measureBase64(text) !== undefined ||
+				measureBase64URL(text) !== undefined ||
+				measureHex(text) !== undefined ||
+				isBase64(text) ||
+				isBase64URL(text) ||
+				isHex(text),
+		)
+
+		expect(WIDE_TEXTS.length).toBeGreaterThan(0)
+		expect(admitted).toEqual([])
+		expect(decodeBase64('0000')).toBeDefined()
+		expect(decodeBase64URL('0000')).toBeDefined()
+		expect(decodeHex('0000')).toBeDefined()
+	})
+
+	it('answers each guard with what its partial function answers over the wide texts', () => {
+		const drift = [...WIDE_TEXTS, ...rfcTexts].filter(
+			(text) =>
+				isBase64(text) !== (decodeBase64(text) !== undefined) ||
+				isBase64URL(text) !== (decodeBase64URL(text) !== undefined) ||
+				isHex(text) !== (decodeHex(text) !== undefined),
+		)
+
+		expect(drift).toEqual([])
+	})
+
+	it('refuses +, /, =, and a length of 4k + 1 in the url face and decodes its own characters', () => {
+		const refused = [
+			'AAA+',
+			'AAA/',
+			'AAA=',
+			'AA==',
+			'+AAA',
+			'/AAA',
+			'=AAA',
+			...['A', 'AAAAA', 'AAAAAAAAA'],
+		]
+
+		for (const text of refused) {
+			expect(decodeBase64URL(text), `${text}`).toBeUndefined()
+			expect(measureBase64URL(text), `${text}`).toBeUndefined()
+			expect(isBase64URL(text), `${text}`).toBe(false)
+		}
+		expect(decodeBase64URL('-_-_')).toStrictEqual(new Uint8Array([0xfb, 0xff, 0xbf]))
+		expect(measureBase64URL('-_-_')).toBe(3)
+	})
+
+	it('refuses an uppercase digit, an odd length, and a prefix in the hex face', () => {
+		expect(decodeHex('AB')).toBeUndefined()
+		expect(decodeHex('a')).toBeUndefined()
+		expect(decodeHex('0x')).toBeUndefined()
 	})
 })

@@ -30,9 +30,8 @@ const MODULES: Readonly<Record<string, GuideModule>> = Object.freeze({
  */
 const INTERNAL: readonly string[] = Object.freeze([
 	'const BASE64_ALPHABET',
-	'const BASE64_LOOKUP',
+	'const BASE64_URL_ALPHABET',
 	'const HEX_ALPHABET',
-	'const HEX_LOOKUP',
 	'const UTF8_DECODER',
 	'const WINDOWS_1252_HIGH',
 ])

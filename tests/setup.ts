@@ -1,5 +1,5 @@
 import { BOM, encodeBase64, encodeBase64URL, encodeHex } from '@src/core'
-import { BASE64_LOOKUP, HEX_ALPHABET, HEX_LOOKUP } from '../src/core/constants.js'
+import { HEX_ALPHABET } from '../src/core/constants.js'
 
 /** Builds the distinct prefixes of every fixed-width word in least-significant-digit order. */
 export function buildCodecTexts(characters: readonly string[], width: number): readonly string[] {
@@ -36,6 +36,14 @@ export function buildDraws(seed: number, count: number): readonly number[] {
 export const RFC_STANDARD = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 /** Transcribes the RFC 4648 §5 url alphabet from the specification. */
 export const RFC_URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+/** Reads each RFC 4648 §4 character back to its sextet, built from the transcribed alphabet. */
+export const RFC_STANDARD_SEXTETS: Readonly<Record<string, number>> = Object.freeze(
+	Object.fromEntries(Array.from(RFC_STANDARD, (character, index) => [character, index] as const)),
+)
+/** Reads each lowercase hex digit back to its nibble, built from the §8 alphabet. */
+export const HEX_NIBBLES: Readonly<Record<string, number>> = Object.freeze(
+	Object.fromEntries(Array.from(HEX_ALPHABET, (character, index) => [character, index] as const)),
+)
 /** Carries every octet value in one buffer. */
 export const OCTETS = Uint8Array.from({ length: 256 }, (_value, index) => index)
 /** Carries the sextet population, so an alphabet sweep reads one index per character. */
@@ -141,7 +149,7 @@ export const HEX_MEMBERSHIP: ReadonlyArray<{
  * Characters spanning the hex alphabet, its uppercase spelling, and characters it does not hold.
  *
  * `A` and `F` witness the uppercase refusal at both ends of the letter range; `x`, the space, and
- * the newline are characters the alphabet lacks, so lookup pollution fails the canonical sweep.
+ * the newline are characters the alphabet lacks, so a walk that admits one fails the canonical sweep.
  */
 export const HEX_SWEEP_CHARACTERS: readonly string[] = [
 	'0',
@@ -218,7 +226,7 @@ export const FOREIGN: readonly unknown[] = [
  * Characters spanning both alphabets, the pad, and characters neither alphabet holds.
  *
  * B and h witness the low and high unused-bit positions in both pad classes; `*` is a character
- * neither alphabet holds, so lookup pollution fails the canonical sweep.
+ * neither alphabet holds, so a walk that admits it fails the canonical sweep.
  */
 export const SWEEP_CHARACTERS: readonly string[] = [
 	'A',
@@ -314,6 +322,60 @@ export const HEX_MEASURE_TEXTS: readonly string[] = [
 	...HEX_MEASURES.map((row) => row.text),
 	...MEASURE_MUTANTS,
 ]
+
+/**
+ * Names the frames a wide code unit replaces one character of: the text before the group, the
+ * group, and the text after it. A group alone reaches the final group of a walk, a group before a
+ * group reaches its loop, and the two shorter groups reach the §5 tail.
+ */
+export const WIDE_FRAMES: ReadonlyArray<readonly [string, string, string]> = [
+	['', '0000', ''],
+	['', '0000', '0000'],
+	['0000', '0000', ''],
+	['0000', 'AA', ''],
+	['0000', '000', ''],
+]
+
+/**
+ * Carries every text that holds one code unit from U+0080 to U+FFFF whose low 8 bits are a Base64
+ * or hex alphabet character, at each position of each {@link WIDE_FRAMES} group, framed by valid
+ * characters.
+ *
+ * A walk that truncates or masks a code unit before it classifies admits such a text as the
+ * alphabet character the mask leaves, so every decoder, measure, and guard owes each one a refusal.
+ * The group `'0000'` is admitted by all three faces, so the unit is the only cause of a refusal.
+ */
+export const WIDE_TEXTS: readonly string[] = Array.from(
+	{ length: 0x10000 - 0x80 },
+	(_, index) => index + 0x80,
+)
+	.filter((unit) =>
+		(RFC_STANDARD + RFC_URL + HEX_ALPHABET).includes(String.fromCharCode(unit & 0xff)),
+	)
+	.flatMap((unit) =>
+		WIDE_FRAMES.flatMap(([before, group, after]) =>
+			Array.from(
+				group,
+				(_, position) =>
+					before +
+					group.slice(0, position) +
+					String.fromCharCode(unit) +
+					group.slice(position + 1) +
+					after,
+			),
+		),
+	)
+
+/** Sizes the RFC 4648 bench inputs in bytes and code units. */
+export const RFC_BENCH_SIZE = 4_000_000
+
+/**
+ * Builds mixed bytes from a multiplicative hash of the index, so every octet value recurs and no
+ * run of the output repeats.
+ */
+export function buildBenchBytes(length: number): Uint8Array<ArrayBuffer> {
+	return Uint8Array.from({ length }, (_, index) => Math.imul(index + 1, 0x9e3779b1) >>> 24)
+}
 
 // ── The charset oracles ──────────────────────────────────────────────────────
 //
@@ -433,11 +495,88 @@ export function measureHexOracle(text: string): number | undefined {
 	if (text.length % 2 !== 0) return undefined
 	for (const position of Array.from({ length: text.length / 2 }).keys()) {
 		const index = position * 2
-		const high = HEX_LOOKUP[text.charAt(index)]
-		const low = HEX_LOOKUP[text.charAt(index + 1)]
+		const high = HEX_NIBBLES[text.charAt(index)]
+		const low = HEX_NIBBLES[text.charAt(index + 1)]
 		if (high === undefined || low === undefined) return undefined
 	}
 	return text.length / 2
+}
+
+/** Decodes hex text a digit pair at a time, the walk `decodeHex` shipped in codec 0.0.14. */
+export function decodeHexOracle(text: string): Uint8Array<ArrayBuffer> | undefined {
+	if (text.length % 2 !== 0) return undefined
+	const bytes = new Uint8Array(text.length / 2)
+	for (const position of bytes.keys()) {
+		const index = position * 2
+		const high = HEX_NIBBLES[text.charAt(index)]
+		const low = HEX_NIBBLES[text.charAt(index + 1)]
+		if (high === undefined || low === undefined) return undefined
+		bytes[index / 2] = (high << 4) | low
+	}
+	return bytes
+}
+
+/** Encodes bytes as padded Base64 a group at a time, the walk `encodeBase64` shipped in codec 0.0.14. */
+export function encodeBase64Oracle(bytes: Uint8Array): string {
+	const groups = Array.from({ length: Math.ceil(bytes.length / 3) }, (_, group) => {
+		const index = group * 3
+		const second = bytes[index + 1]
+		const third = bytes[index + 2]
+		const value = ((bytes[index] ?? 0) << 16) | ((second ?? 0) << 8) | (third ?? 0)
+		return [
+			RFC_STANDARD.charAt((value >> 18) & 0x3f),
+			RFC_STANDARD.charAt((value >> 12) & 0x3f),
+			second === undefined ? '=' : RFC_STANDARD.charAt((value >> 6) & 0x3f),
+			third === undefined ? '=' : RFC_STANDARD.charAt(value & 0x3f),
+		].join('')
+	})
+	return groups.join('')
+}
+
+/** Decodes padded Base64 a group at a time, the walk `decodeBase64` shipped in codec 0.0.14. */
+export function decodeBase64Oracle(text: string): Uint8Array<ArrayBuffer> | undefined {
+	if (text.length % 4 !== 0) return undefined
+	const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0
+	const bytes = new Uint8Array((text.length / 4) * 3 - padding)
+	for (const group of Array.from({ length: text.length / 4 }).keys()) {
+		const index = group * 4
+		const cursor = group * 3
+		const tail = text.length - index === 4 ? padding : 0
+		const first = RFC_STANDARD_SEXTETS[text.charAt(index)]
+		const second = RFC_STANDARD_SEXTETS[text.charAt(index + 1)]
+		const third = tail === 2 ? 0 : RFC_STANDARD_SEXTETS[text.charAt(index + 2)]
+		const fourth = tail === 0 ? RFC_STANDARD_SEXTETS[text.charAt(index + 3)] : 0
+		if (first === undefined || second === undefined) return undefined
+		if (third === undefined || fourth === undefined) return undefined
+		if (tail === 2 && (second & 0x0f) !== 0) return undefined
+		if (tail === 1 && (third & 0x03) !== 0) return undefined
+		const value = (first << 18) | (second << 12) | (third << 6) | fourth
+		bytes[cursor] = (value >> 16) & 0xff
+		if (tail < 2) bytes[cursor + 1] = (value >> 8) & 0xff
+		if (tail === 0) bytes[cursor + 2] = value & 0xff
+	}
+	return bytes
+}
+
+/** Encodes bytes as base64url by substituting into the §4 text, the walk shipped in codec 0.0.14. */
+export function encodeBase64URLOracle(bytes: Uint8Array): string {
+	return encodeBase64Oracle(bytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+}
+
+/** Decodes base64url by substituting back into §4 text, the walk shipped in codec 0.0.14. */
+export function decodeBase64URLOracle(text: string): Uint8Array<ArrayBuffer> | undefined {
+	if (text.includes('+') || text.includes('/') || text.includes('=')) return undefined
+	const standard = text.replaceAll('-', '+').replaceAll('_', '/')
+	const remainder = standard.length % 4
+	return decodeBase64Oracle(remainder === 0 ? standard : standard + '='.repeat(4 - remainder))
+}
+
+/** Measures base64url by substituting back into §4 text, the walk shipped in codec 0.0.14. */
+export function measureBase64URLOracle(text: string): number | undefined {
+	if (text.includes('+') || text.includes('/') || text.includes('=')) return undefined
+	const standard = text.replaceAll('-', '+').replaceAll('_', '/')
+	const remainder = standard.length % 4
+	return measureBase64Oracle(remainder === 0 ? standard : standard + '='.repeat(4 - remainder))
 }
 
 /** Measures Base64 text a group at a time, the walk `measureBase64` shipped in codec 0.0.12. */
@@ -447,10 +586,10 @@ export function measureBase64Oracle(text: string): number | undefined {
 	for (const group of Array.from({ length: text.length / 4 }).keys()) {
 		const index = group * 4
 		const tail = text.length - index === 4 ? padding : 0
-		const first = BASE64_LOOKUP[text.charAt(index)]
-		const second = BASE64_LOOKUP[text.charAt(index + 1)]
-		const third = tail === 2 ? 0 : BASE64_LOOKUP[text.charAt(index + 2)]
-		const fourth = tail === 0 ? BASE64_LOOKUP[text.charAt(index + 3)] : 0
+		const first = RFC_STANDARD_SEXTETS[text.charAt(index)]
+		const second = RFC_STANDARD_SEXTETS[text.charAt(index + 1)]
+		const third = tail === 2 ? 0 : RFC_STANDARD_SEXTETS[text.charAt(index + 2)]
+		const fourth = tail === 0 ? RFC_STANDARD_SEXTETS[text.charAt(index + 3)] : 0
 		if (first === undefined || second === undefined) return undefined
 		if (third === undefined || fourth === undefined) return undefined
 		if (tail === 2 && (second & 0x0f) !== 0) return undefined
