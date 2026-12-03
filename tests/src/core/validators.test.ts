@@ -155,10 +155,10 @@ describe('guard totality', () => {
 			}))
 			expect(() => {
 				if (!answers.success) throw answers.error
-			}, `hostile value ${index}`).not.toThrow()
+			}, `unexpected value ${index}`).not.toThrow()
 			if (!answers.success) throw answers.error
 			for (const [face, answer] of Object.entries(answers.value)) {
-				expect(answer, `hostile value ${index} on ${face}`).toBe(false)
+				expect(answer, `unexpected value ${index} on ${face}`).toBe(false)
 			}
 		}
 	})

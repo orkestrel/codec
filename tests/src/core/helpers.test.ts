@@ -98,8 +98,8 @@ import {
 // The canonical-form law is what forces canonical-form decoding, so the sweep carrying it is an
 // exhaustive walk over short texts drawn from a character set spanning both alphabets, the pad
 // character, and one character neither alphabet holds. Both alphabets are transcribed from
-// RFC 4648 here rather than imported, so the assertions compare the package against the
-// specification instead of against its own table.
+// RFC 4648 in tests/setup.ts rather than imported from the package, so the assertions compare the
+// package against the specification instead of against its own table.
 
 describe('the round-trip law — decoding an encoding returns the bytes', () => {
 	it('round-trips the whole octet space in one buffer', () => {
@@ -1189,7 +1189,7 @@ describe('the counted walks — each answers what its shipped walk answered', ()
 // encode walks onto counted loops. Each row holds the face against the walk it shipped in codec
 // 0.0.14 over every one- and two-byte input, the octet space, the seeded populations, and the
 // refusal tables. The two decode walks read the caller's iterator, so these sweeps run over plain
-// views and the indexed-read cases below assert the replaced-iterator answer directly.
+// views and the following indexed-read cases assert the replaced-iterator answer directly.
 describe('the charset walks — each answers what its shipped walk answered', () => {
 	const units = Array.from({ length: 0x10000 }, (_, unit) => String.fromCharCode(unit))
 	const texts = [

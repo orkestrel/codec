@@ -106,7 +106,8 @@ export const WINDOWS_1252_BYTES: Readonly<Record<string, number>> = Object.freez
 // === UTF-8
 
 /**
- * Holds the host's strict UTF-8 decoder, which `decodeUTF8` delegates to.
+ * Holds the host's strict UTF-8 decoder, which `decodeUTF8` delegates to and `encodeBase64`,
+ * `encodeBase64URL`, and `encodeHex` hand their ASCII codes.
  *
  * @remarks
  * `fatal` makes the decoder throw on every byte sequence RFC 3629 refuses, and `ignoreBOM` keeps a

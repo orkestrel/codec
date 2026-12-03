@@ -379,8 +379,7 @@ export function buildBenchBytes(length: number): Uint8Array<ArrayBuffer> {
 
 // ── The charset oracles ──────────────────────────────────────────────────────
 //
-// Each `{export}Oracle` holds the walk its export shipped in codec 0.0.14, which reads no platform
-// table and no iterator of the caller's.
+// Each `{export}Oracle` holds its export's walk from codec 0.0.12 or 0.0.14 and reads no platform table.
 //
 // - `TextDecoder('latin1')` is windows-1252, so LATIN1_OCTETS reads `String.fromCharCode` instead.
 // - The WHATWG windows-1252 index defines all 256 slots, so WINDOWS_1252_UNDEFINED names the bytes
