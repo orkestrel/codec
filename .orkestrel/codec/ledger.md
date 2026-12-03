@@ -11,3 +11,4 @@
 | 2026-12-03 | U1: RFC 4648 faces in counted walks with inline range classification | opus, Claude Opus 5.5, objective lane | fbfea3c |
 | 2026-12-03 | U2: charset faces on the host coders, indexed reads, `WINDOWS_1252_BYTES` | opus, Claude Opus 5.5, objective lane | 3ecd40a |
 | 2026-12-03 | U1 and U2 accepted; the interleaved bar keeps the two encoders a warmed bench reads under factor | Orchestrator, Claude Opus 5.5 | `tmp/probes/faces-*.out.json`, this plan |
+| 2026-12-03 | U3: guide host statement, false sentences, region comments, Node floor 22.18.0 | opus, Claude Opus 5.5, subjective lane | 7b83bde, 26c71a9 |

@@ -135,7 +135,8 @@ None recorded.
   - Equivalent mutants kept: `remainder === 1` in `decodeBase64URL` and `measureBase64URL`, which the classification of the `NaN` past the end also refuses; and in `decodeUTF16LE` the odd-length refusal, which Node's fatal decoder also throws on, and the shared or resizable copy, which Chromium 153 requires because it refuses a resizable view.
   - Merge: U2's seeded bench bytes are renamed `buildCharsetBytes`, apart from U1's `buildBenchBytes`; the redundant zero high byte in the Latin-1 and Windows-1252 widening is removed.
   - False sentences for U3: `guides/codec.md` lines 11 to 12 (the pure-ES sentence), 64 and 129 (the lookups), 107 to 108 (`WINDOWS_1252_HIGH` read by `encodeWindows1252`), 487 to 493 (the platform oracles), and 502 to 516 (the sweep list).
-- Next action: dispatch U3, then U4.
+- Accepted: U3 (7b83bde, from worktree commit b8d31f9 on 5f13821), with the shared sentences it reported corrected in 26c71a9. The guide names `TextEncoder` behind `encodeUTF8`, the fatal `utf-8` decoder behind `decodeUTF8` and the three RFC 4648 encoders, and the fatal `utf-16le` decoder behind `decodeUTF16LE`, `decodeLatin1`, and `decodeWindows1252`; every false sentence § State listed is rewritten against a cited source line; `engines.node` reads `>=22.18.0` in `package.json`, the lockfile root, and the README; and `git diff 5f13821 -- src tests` changes comments and one test title alone. Gates on 26c71a9: `format:check`, `lint:check`, `check`, `test:src`, `test:setup`, `test:guides`, `test:policy`, and `test:config` exit 0 (`tmp/lane/orch-*.log`; receipts `tmp/lane/u3-wt/`).
+- Next action: dispatch U4 from `tmp/units/u4-brief.md` on the U3 records commit; a `verifier` runs the full reading after it.
 
 ## Sequence
 
