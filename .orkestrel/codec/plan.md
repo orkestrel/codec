@@ -68,6 +68,8 @@ U1 and U2 run in parallel worktrees based on the accepted main, each merging `--
 
 ## Performance bar
 
+Ruling 2026-12-03, at the user's direction: comparison runs against 0.0.14 stop. The readings already taken stand: U0, U1, and U2's own, and the full reading on f96d15e over the ten Base64 and hex faces, where every row meets its bar. Every later reading measures the latest code against itself: U5 sets each crossover from the host-route and walk-route timings in the current build, and its post-routing probe shows each routed export within its spread of the faster route on both sides of the crossover. The following text records the bar the units met.
+
 The bar reads each rewritten export at 4,000,000 bytes or code units in an interleaved comparison against `tmp/baseline/5de538a` with identical-side calibration (`orkestrel-harden` § Scripts, `interleave.ts`). Each factor is half the floor's in-run speedup, rounded down; halving covers the forms source takes that the floors did not run and the census's widest identical-side spread (47.7%).
 
 | Export | Factor |
