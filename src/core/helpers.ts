@@ -2,7 +2,10 @@ import {
 	BASE64_ALPHABET,
 	BASE64_URL_ALPHABET,
 	HEX_ALPHABET,
+	UTF16LE_DECODER,
 	UTF8_DECODER,
+	UTF8_ENCODER,
+	WINDOWS_1252_BYTES,
 	WINDOWS_1252_HIGH,
 } from './constants.js'
 
@@ -806,20 +809,7 @@ export function measureUTF8(text: string): number | undefined {
 
 // === The UTF-8 coding
 //
-// The charset codings run the other way round from the RFC 4648 faces. A charset's wire form is
-// bytes and its native form is text, so `encodeUTF8` takes text and answers bytes and `decodeUTF8`
-// takes bytes and answers text. The two laws are unchanged under that inversion: encoding a text
-// and decoding the result returns the text, and decoding admitted bytes and re-encoding them
-// returns those bytes.
-//
-// `encodeUTF8` refuses exactly the ill-formed strings, which `String.prototype.isWellFormed`
-// already names, and emits the RFC 3629 shortest form for everything else. `decodeUTF8` reads the
-// same grammar in reverse through the host's fatal decoder, UTF8_DECODER, and refuses every
-// non-shortest or out-of-range spelling: a lead byte the grammar has no width for (0xC0, 0xC1, and
-// 0xF5 through 0xFF), a continuation byte that is not 0b10xxxxxx, a sequence the buffer truncates,
-// an overlong three- or four-byte form, an encoded surrogate, and a code point past U+10FFFF. A leading BOM is data here rather than a signal:
-// U+FEFF encodes to EF BB BF and those bytes decode back to U+FEFF, because the round-trip law
-// admits no byte the decoder is allowed to discard.
+// A leading BOM is data: the round-trip law leaves the decoder no byte it may discard.
 
 /**
  * Encodes text as UTF-8 bytes, in the RFC 3629 shortest form for every code point — the canonical
@@ -842,24 +832,7 @@ export function measureUTF8(text: string): number | undefined {
  */
 export function encodeUTF8(text: string): Uint8Array<ArrayBuffer> | undefined {
 	if (!text.isWellFormed()) return undefined
-	const bytes = Array.from(text).flatMap((character) => {
-		const point = character.codePointAt(0) ?? 0
-		if (point < 0x80) {
-			return [point]
-		} else if (point < 0x800) {
-			return [0xc0 | (point >> 6), 0x80 | (point & 0x3f)]
-		} else if (point < 0x10000) {
-			return [0xe0 | (point >> 12), 0x80 | ((point >> 6) & 0x3f), 0x80 | (point & 0x3f)]
-		} else {
-			return [
-				0xf0 | (point >> 18),
-				0x80 | ((point >> 12) & 0x3f),
-				0x80 | ((point >> 6) & 0x3f),
-				0x80 | (point & 0x3f),
-			]
-		}
-	})
-	return Uint8Array.from(bytes)
+	return UTF8_ENCODER.encode(text)
 }
 
 /**
@@ -898,12 +871,7 @@ export function decodeUTF8(bytes: Uint8Array): string | undefined {
 
 // === The ISO-8859-1 coding
 //
-// Latin-1 is the identity on a byte: byte `b` is code point U+00`b`, and nothing else. That makes
-// the decode direction total — every one of the 256 byte values names a character — so this is the
-// one coding here whose decoder cannot fail, and the only failure left is a text carrying a code
-// unit past 0xFF. The band 0x80-0x9F is the C1 control block under this coding, which is exactly
-// where Windows-1252 puts its printable characters instead; the WHATWG `latin1` label names the
-// windows-1252 coding rather than this one.
+// Bytes 0x80-0x9F are the C1 controls here, where the WHATWG `latin1` label names windows-1252.
 
 /**
  * Encodes text as ISO/IEC 8859-1 bytes, writing each code unit as the byte of the same value,
@@ -924,7 +892,7 @@ export function decodeUTF8(bytes: Uint8Array): string | undefined {
  */
 export function encodeLatin1(text: string): Uint8Array<ArrayBuffer> | undefined {
 	const bytes = new Uint8Array(text.length)
-	for (const index of bytes.keys()) {
+	for (let index = 0; index < text.length; index++) {
 		const unit = text.charCodeAt(index)
 		if (unit > 0xff) return undefined
 		bytes[index] = unit
@@ -940,7 +908,8 @@ export function encodeLatin1(text: string): Uint8Array<ArrayBuffer> | undefined 
  * @remarks
  * `isLatin1` guards the encode direction instead, because this side refuses nothing. Do not reach
  * for the WHATWG `latin1` label to check this coding — that label names windows-1252, which
- * disagrees across 0x80-0x9F.
+ * disagrees across 0x80-0x9F. The bytes are read by index, so a view whose own iterator is replaced
+ * decodes its indexed bytes, and a detached view decodes to `''`.
  *
  * @param bytes - The bytes to decode.
  * @returns The decoded text.
@@ -952,19 +921,18 @@ export function encodeLatin1(text: string): Uint8Array<ArrayBuffer> | undefined 
  * ```
  */
 export function decodeLatin1(bytes: Uint8Array): string {
-	return Iterator.from(bytes)
-		.map((byte) => String.fromCharCode(byte))
-		.toArray()
-		.join('')
+	if (bytes.length === 0) return ''
+	// The pairs let the host decoder build the string in one call.
+	const pairs = new Uint8Array(bytes.length * 2)
+	for (let index = 0; index < bytes.length; index++) {
+		pairs[index * 2] = bytes[index] ?? 0
+	}
+	return UTF16LE_DECODER.decode(pairs)
 }
 
 // === The Windows-1252 coding
 //
-// The code page is the Latin-1 identity outside 0x80-0x9F and WINDOWS_1252_HIGH inside it, and the
-// table's omissions are the refusal: 0x81, 0x8D, 0x8F, 0x90, and 0x9D name no character, so
-// `decodeWindows1252` answers `undefined` for them. The defined mapping is a bijection, so
-// `encodeWindows1252` is its inverse and refuses exactly the characters outside its image — every
-// C1 control among them, because no defined slot maps into U+0080-U+009F.
+// The refusal is the omission: 0x81, 0x8D, 0x8F, 0x90, and 0x9D have no entry in either table.
 
 /**
  * Encodes text as Windows-1252 bytes, inverting the mapping {@link decodeWindows1252} reads: the
@@ -985,17 +953,16 @@ export function decodeLatin1(bytes: Uint8Array): string {
  * ```
  */
 export function encodeWindows1252(text: string): Uint8Array<ArrayBuffer> | undefined {
-	const entries = Object.entries(WINDOWS_1252_HIGH)
 	const bytes = new Uint8Array(text.length)
-	for (const index of bytes.keys()) {
+	for (let index = 0; index < text.length; index++) {
 		const unit = text.charCodeAt(index)
 		if (unit < 0x80 || (unit >= 0xa0 && unit <= 0xff)) {
 			bytes[index] = unit
 			continue
 		}
-		const entry = entries.find(([, point]) => point === unit)
-		if (entry === undefined) return undefined
-		bytes[index] = Number(entry[0])
+		const byte = WINDOWS_1252_BYTES[unit]
+		if (byte === undefined) return undefined
+		bytes[index] = byte
 	}
 	return bytes
 }
@@ -1007,8 +974,9 @@ export function encodeWindows1252(text: string): Uint8Array<ArrayBuffer> | undef
  *
  * @remarks
  * The WHATWG Encoding index maps each of those bytes to its own C1 control, so a platform decoder
- * carrying that index disagrees with this one on exactly them. `undefined` is the only failure
- * mode; nothing here throws.
+ * carrying that index disagrees with this one on exactly them. The bytes are read by index, so a
+ * view whose own iterator is replaced decodes its indexed bytes, and a detached view decodes to
+ * `''`. `undefined` is the only failure mode; nothing here throws.
  *
  * @param bytes - The bytes to decode.
  * @returns The decoded text, or `undefined` when a byte is an undefined code-page slot.
@@ -1020,28 +988,26 @@ export function encodeWindows1252(text: string): Uint8Array<ArrayBuffer> | undef
  * ```
  */
 export function decodeWindows1252(bytes: Uint8Array): string | undefined {
-	const text: string[] = []
-	for (const byte of bytes) {
+	if (bytes.length === 0) return ''
+	// The pairs let the host decoder build the string in one call.
+	const pairs = new Uint8Array(bytes.length * 2)
+	for (let index = 0; index < bytes.length; index++) {
+		const byte = bytes[index] ?? 0
 		if (byte < 0x80 || byte >= 0xa0) {
-			text.push(String.fromCharCode(byte))
+			pairs[index * 2] = byte
 			continue
 		}
 		const point = WINDOWS_1252_HIGH[byte]
 		if (point === undefined) return undefined
-		text.push(String.fromCharCode(point))
+		pairs[index * 2] = point & 0xff
+		pairs[index * 2 + 1] = point >> 8
 	}
-	return text.join('')
+	return UTF16LE_DECODER.decode(pairs)
 }
 
 // === The UTF-16LE coding
 //
-// Two bytes per code unit, low byte first. The text side is what JavaScript strings already are, so
-// `encodeUTF16LE` writes the code units straight out and refuses only what has no UTF-16 spelling
-// at all — an unpaired surrogate, which `String.prototype.isWellFormed` names. The byte side
-// carries the two refusals the wire form adds: an odd length, which cannot be read as code units,
-// and a surrogate the byte stream leaves unpaired. A leading FF FE is data here rather than a byte
-// order mark: it decodes to U+FEFF and encodes back to those bytes, the same stance the UTF-8 face
-// takes for EF BB BF.
+// A leading FF FE is data, as EF BB BF is in UTF-8: it decodes to U+FEFF and encodes back.
 
 /**
  * Encodes text as little-endian UTF-16 bytes, writing each code unit as its low byte then its high
@@ -1065,7 +1031,7 @@ export function decodeWindows1252(bytes: Uint8Array): string | undefined {
 export function encodeUTF16LE(text: string): Uint8Array<ArrayBuffer> | undefined {
 	if (!text.isWellFormed()) return undefined
 	const bytes = new Uint8Array(text.length * 2)
-	for (const index of Array.from({ length: text.length }).keys()) {
+	for (let index = 0; index < text.length; index++) {
 		const unit = text.charCodeAt(index)
 		bytes[index * 2] = unit & 0xff
 		bytes[index * 2 + 1] = (unit >> 8) & 0xff
@@ -1082,8 +1048,10 @@ export function encodeUTF16LE(text: string): Uint8Array<ArrayBuffer> | undefined
  * An odd length is refused because the trailing byte completes no code unit, and an unpaired
  * surrogate because it spells no character — a lead with nothing after it, a lead followed by a
  * non-trail, and a trail with no lead alike. Keeping that leading FF FE is this coding's
- * documented departure from the platform's own default decoder. `undefined` is the only failure
- * mode; nothing here throws.
+ * documented departure from the platform's own default decoder. The host's fatal UTF-16LE decoder
+ * reads the bytes, with `ignoreBOM` set. A view over a `SharedArrayBuffer` or a resizable
+ * `ArrayBuffer` is decoded from a copy, and a view of length 0 decodes to `''`, a detached view
+ * included. `undefined` is the only failure mode; nothing here throws.
  *
  * @param bytes - The bytes to decode.
  * @returns The decoded text, or `undefined` when `bytes` are not well-formed UTF-16LE.
@@ -1096,20 +1064,13 @@ export function encodeUTF16LE(text: string): Uint8Array<ArrayBuffer> | undefined
  */
 export function decodeUTF16LE(bytes: Uint8Array): string | undefined {
 	if (bytes.length % 2 !== 0) return undefined
-	const text: string[] = []
-	const positions = Array.from({ length: bytes.length / 2 }, (_, index) => index * 2).values()
-	for (const index of positions) {
-		const unit = ((bytes[index + 1] ?? 0) << 8) | (bytes[index] ?? 0)
-		if (unit >= 0xdc00 && unit <= 0xdfff) return undefined
-		if (unit >= 0xd800 && unit <= 0xdbff) {
-			if (index + 4 > bytes.length) return undefined
-			const trail = ((bytes[index + 3] ?? 0) << 8) | (bytes[index + 2] ?? 0)
-			if (trail < 0xdc00 || trail > 0xdfff) return undefined
-			text.push(String.fromCharCode(unit, trail))
-			positions.next()
-			continue
-		}
-		text.push(String.fromCharCode(unit))
+	if (bytes.length === 0) return ''
+	// A shared or resizable buffer is copied first, as `decodeUTF8` copies it.
+	const view =
+		bytes.buffer instanceof ArrayBuffer && !bytes.buffer.resizable ? bytes : new Uint8Array(bytes)
+	try {
+		return UTF16LE_DECODER.decode(view)
+	} catch {
+		return undefined
 	}
-	return text.join('')
 }

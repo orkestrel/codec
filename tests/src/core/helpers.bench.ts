@@ -4,11 +4,17 @@ import {
 	decodeBase64,
 	decodeBase64URL,
 	decodeHex,
+	decodeLatin1,
+	decodeUTF16LE,
 	decodeUTF8,
+	decodeWindows1252,
 	encodeBase64,
 	encodeBase64URL,
 	encodeHex,
+	encodeLatin1,
+	encodeUTF16LE,
 	encodeUTF8,
+	encodeWindows1252,
 	measureBase64,
 	measureBase64URL,
 	measureHex,
@@ -17,13 +23,24 @@ import {
 	buildBenchBytes,
 	buildBenchStrings,
 	buildBenchText,
+	buildCharsetBytes,
+	buildShortBytes,
+	CHARSET_BENCH_SIZE,
+	CHARSET_SHORT_COUNT,
 	decodeBase64Oracle,
 	decodeBase64URLOracle,
 	decodeHexOracle,
+	decodeLatin1Oracle,
+	decodeUTF16LEOracle,
 	decodeUTF8Oracle,
+	decodeWindows1252Oracle,
 	encodeBase64Oracle,
 	encodeBase64URLOracle,
 	encodeHexOracle,
+	encodeLatin1Oracle,
+	encodeUTF16LEOracle,
+	encodeUTF8Oracle,
+	encodeWindows1252Oracle,
 	measureBase64Oracle,
 	measureBase64URLOracle,
 	measureHexOracle,
@@ -249,4 +266,267 @@ it('reports the cost of a refusal at the first byte and at the last', async ({ b
 	)
 	expect(decodeUTF8(first)).toBeUndefined()
 	expect(decodeUTF8(last)).toBeUndefined()
+}, 600_000)
+
+// The charset faces at CHARSET_BENCH_SIZE bytes or code units against the walks they shipped in
+// codec 0.0.14, each held to its factor F by `delta` = 1 - 1 / F where a warmed run reaches F; the
+// two encoders whose factor only a fresh process reaches assert faster, and the plan's interleaved
+// reading carries their factor. The short-input cases assert equal answers and no speed bar.
+
+it('encodes 4,000,000 UTF-8 code units at least 21 times faster than the shipped walk', async ({
+	bench,
+}) => {
+	const text = buildBenchText(300_000, 0x43533031).slice(0, CHARSET_BENCH_SIZE).toWellFormed()
+	const result = await bench.compare(
+		bench('rewrite', () => {
+			encodeUTF8(text)
+		}),
+		bench('walk', () => {
+			encodeUTF8Oracle(text)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(text).toHaveLength(CHARSET_BENCH_SIZE)
+	expect(encodeUTF8(text)?.toString()).toBe(encodeUTF8Oracle(text)?.toString())
+	expect(result.get('rewrite')).toBeFasterThan(result.get('walk'), { delta: 1 - 1 / 21 })
+}, 600_000)
+
+it('encodes 4,000,000 Latin-1 code units faster than the shipped walk', async ({ bench }) => {
+	const text = decodeLatin1Oracle(buildCharsetBytes(CHARSET_BENCH_SIZE, 0x43533032))
+	const result = await bench.compare(
+		bench('rewrite', () => {
+			encodeLatin1(text)
+		}),
+		bench('walk', () => {
+			encodeLatin1Oracle(text)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(encodeLatin1(text)?.toString()).toBe(encodeLatin1Oracle(text)?.toString())
+	expect(result.get('rewrite')).toBeFasterThan(result.get('walk'))
+}, 600_000)
+
+it('decodes 4,000,000 Latin-1 bytes at least 10 times faster than the shipped walk', async ({
+	bench,
+}) => {
+	const bytes = buildCharsetBytes(CHARSET_BENCH_SIZE, 0x43533033)
+	const result = await bench.compare(
+		bench('rewrite', () => {
+			decodeLatin1(bytes)
+		}),
+		bench('walk', () => {
+			decodeLatin1Oracle(bytes)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(decodeLatin1(bytes)).toBe(decodeLatin1Oracle(bytes))
+	expect(result.get('rewrite')).toBeFasterThan(result.get('walk'), { delta: 1 - 1 / 10 })
+}, 600_000)
+
+it('encodes 4,000,000 Windows-1252 code units faster than the shipped walk', async ({ bench }) => {
+	const text = requireValue(
+		decodeWindows1252Oracle(buildCharsetBytes(CHARSET_BENCH_SIZE, 0x43533034)),
+	)
+	const result = await bench.compare(
+		bench('rewrite', () => {
+			encodeWindows1252(text)
+		}),
+		bench('walk', () => {
+			encodeWindows1252Oracle(text)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(encodeWindows1252(text)?.toString()).toBe(encodeWindows1252Oracle(text)?.toString())
+	expect(result.get('rewrite')).toBeFasterThan(result.get('walk'))
+}, 600_000)
+
+it('decodes 4,000,000 Windows-1252 bytes at least 4 times faster than the shipped walk', async ({
+	bench,
+}) => {
+	const bytes = buildCharsetBytes(CHARSET_BENCH_SIZE, 0x43533035)
+	const result = await bench.compare(
+		bench('rewrite', () => {
+			decodeWindows1252(bytes)
+		}),
+		bench('walk', () => {
+			decodeWindows1252Oracle(bytes)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(decodeWindows1252(bytes)).toBe(decodeWindows1252Oracle(bytes))
+	expect(result.get('rewrite')).toBeFasterThan(result.get('walk'), { delta: 1 - 1 / 4 })
+}, 600_000)
+
+it('encodes 4,000,000 UTF-16LE code units at least 6 times faster than the shipped walk', async ({
+	bench,
+}) => {
+	const text = buildBenchText(300_000, 0x43533036).slice(0, CHARSET_BENCH_SIZE).toWellFormed()
+	const result = await bench.compare(
+		bench('rewrite', () => {
+			encodeUTF16LE(text)
+		}),
+		bench('walk', () => {
+			encodeUTF16LEOracle(text)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(encodeUTF16LE(text)?.toString()).toBe(encodeUTF16LEOracle(text)?.toString())
+	expect(result.get('rewrite')).toBeFasterThan(result.get('walk'), { delta: 1 - 1 / 6 })
+}, 600_000)
+
+it('decodes 4,000,000 UTF-16LE bytes at least 58 times faster than the shipped walk', async ({
+	bench,
+}) => {
+	const text = buildBenchText(300_000, 0x43533037)
+		.slice(0, CHARSET_BENCH_SIZE / 2)
+		.toWellFormed()
+	const bytes = requireValue(encodeUTF16LEOracle(text))
+	const result = await bench.compare(
+		bench('rewrite', () => {
+			decodeUTF16LE(bytes)
+		}),
+		bench('walk', () => {
+			decodeUTF16LEOracle(bytes)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(bytes).toHaveLength(CHARSET_BENCH_SIZE)
+	expect(decodeUTF16LE(bytes)).toBe(decodeUTF16LEOracle(bytes))
+	expect(result.get('rewrite')).toBeFasterThan(result.get('walk'), { delta: 1 - 1 / 58 })
+}, 600_000)
+
+it('encodes short UTF-8 texts the way the shipped walk does, reporting its ratio', async ({
+	bench,
+}) => {
+	const texts = buildShortBytes(CHARSET_SHORT_COUNT, 0x43533038).map((bytes) =>
+		requireValue(decodeWindows1252Oracle(bytes)),
+	)
+	await bench.compare(
+		bench('rewrite', () => {
+			for (const text of texts) encodeUTF8(text)
+		}),
+		bench('walk', () => {
+			for (const text of texts) encodeUTF8Oracle(text)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(
+		texts.filter((text) => encodeUTF8(text)?.toString() !== encodeUTF8Oracle(text)?.toString()),
+	).toEqual([])
+}, 600_000)
+
+it('encodes short Latin-1 texts the way the shipped walk does, reporting its ratio', async ({
+	bench,
+}) => {
+	const texts = buildShortBytes(CHARSET_SHORT_COUNT, 0x43533039).map((bytes) =>
+		decodeLatin1Oracle(bytes),
+	)
+	await bench.compare(
+		bench('rewrite', () => {
+			for (const text of texts) encodeLatin1(text)
+		}),
+		bench('walk', () => {
+			for (const text of texts) encodeLatin1Oracle(text)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(
+		texts.filter((text) => encodeLatin1(text)?.toString() !== encodeLatin1Oracle(text)?.toString()),
+	).toEqual([])
+}, 600_000)
+
+it('decodes short Latin-1 buffers the way the shipped walk does, reporting its ratio', async ({
+	bench,
+}) => {
+	const inputs = buildShortBytes(CHARSET_SHORT_COUNT, 0x4353303a)
+	await bench.compare(
+		bench('rewrite', () => {
+			for (const bytes of inputs) decodeLatin1(bytes)
+		}),
+		bench('walk', () => {
+			for (const bytes of inputs) decodeLatin1Oracle(bytes)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(inputs.filter((bytes) => decodeLatin1(bytes) !== decodeLatin1Oracle(bytes))).toEqual([])
+}, 600_000)
+
+it('encodes short Windows-1252 texts the way the shipped walk does, reporting its ratio', async ({
+	bench,
+}) => {
+	const texts = buildShortBytes(CHARSET_SHORT_COUNT, 0x4353303b).map((bytes) =>
+		requireValue(decodeWindows1252Oracle(bytes)),
+	)
+	await bench.compare(
+		bench('rewrite', () => {
+			for (const text of texts) encodeWindows1252(text)
+		}),
+		bench('walk', () => {
+			for (const text of texts) encodeWindows1252Oracle(text)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(
+		texts.filter(
+			(text) => encodeWindows1252(text)?.toString() !== encodeWindows1252Oracle(text)?.toString(),
+		),
+	).toEqual([])
+}, 600_000)
+
+it('decodes short Windows-1252 buffers the way the shipped walk does, reporting its ratio', async ({
+	bench,
+}) => {
+	const inputs = buildShortBytes(CHARSET_SHORT_COUNT, 0x4353303c)
+	await bench.compare(
+		bench('rewrite', () => {
+			for (const bytes of inputs) decodeWindows1252(bytes)
+		}),
+		bench('walk', () => {
+			for (const bytes of inputs) decodeWindows1252Oracle(bytes)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(
+		inputs.filter((bytes) => decodeWindows1252(bytes) !== decodeWindows1252Oracle(bytes)),
+	).toEqual([])
+}, 600_000)
+
+it('encodes short UTF-16LE texts the way the shipped walk does, reporting its ratio', async ({
+	bench,
+}) => {
+	const texts = buildShortBytes(CHARSET_SHORT_COUNT, 0x4353303d).map((bytes) =>
+		requireValue(decodeWindows1252Oracle(bytes)),
+	)
+	await bench.compare(
+		bench('rewrite', () => {
+			for (const text of texts) encodeUTF16LE(text)
+		}),
+		bench('walk', () => {
+			for (const text of texts) encodeUTF16LEOracle(text)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(
+		texts.filter(
+			(text) => encodeUTF16LE(text)?.toString() !== encodeUTF16LEOracle(text)?.toString(),
+		),
+	).toEqual([])
+}, 600_000)
+
+it('decodes short UTF-16LE buffers the way the shipped walk does, reporting its ratio', async ({
+	bench,
+}) => {
+	const inputs = buildShortBytes(CHARSET_SHORT_COUNT, 0x4353303e).map((bytes) =>
+		requireValue(encodeUTF16LEOracle(requireValue(decodeWindows1252Oracle(bytes)))),
+	)
+	await bench.compare(
+		bench('rewrite', () => {
+			for (const bytes of inputs) decodeUTF16LE(bytes)
+		}),
+		bench('walk', () => {
+			for (const bytes of inputs) decodeUTF16LEOracle(bytes)
+		}),
+		{ time: 2000, warmupTime: 500 },
+	)
+	expect(inputs.filter((bytes) => decodeUTF16LE(bytes) !== decodeUTF16LEOracle(bytes))).toEqual([])
 }, 600_000)

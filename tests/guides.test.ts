@@ -32,7 +32,10 @@ const INTERNAL: readonly string[] = Object.freeze([
 	'const BASE64_ALPHABET',
 	'const BASE64_URL_ALPHABET',
 	'const HEX_ALPHABET',
+	'const UTF16LE_DECODER',
 	'const UTF8_DECODER',
+	'const UTF8_ENCODER',
+	'const WINDOWS_1252_BYTES',
 	'const WINDOWS_1252_HIGH',
 ])
 await new GuideCommand({

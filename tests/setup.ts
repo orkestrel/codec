@@ -1,5 +1,5 @@
 import { BOM, encodeBase64, encodeBase64URL, encodeHex } from '@src/core'
-import { HEX_ALPHABET } from '../src/core/constants.js'
+import { HEX_ALPHABET, WINDOWS_1252_HIGH } from '../src/core/constants.js'
 
 /** Builds the distinct prefixes of every fixed-width word in least-significant-digit order. */
 export function buildCodecTexts(characters: readonly string[], width: number): readonly string[] {
@@ -379,31 +379,14 @@ export function buildBenchBytes(length: number): Uint8Array<ArrayBuffer> {
 
 // ── The charset oracles ──────────────────────────────────────────────────────
 //
-// Each oracle is a mechanism that can disagree with the face it reads. Where a face walks its own
-// tables, the oracle is the platform's coding. Where a face delegates to the platform, as
-// `decodeUTF8` does, the oracle is the walk that face shipped before it delegated, which reads no
-// platform table. Every platform oracle was probed before the sweeps were written to it,
-// and each divergence the probe found is recorded on the oracle it belongs to. The suite restricts
-// an oracle to the population it agrees with and asserts the divergent class directly.
+// Each `{export}Oracle` holds the walk its export shipped in codec 0.0.14, which reads no platform
+// table and no iterator of the caller's.
 //
-// The three divergences, all confirmed by probe on this host:
-//
-// - `TextDecoder('latin1')` reports `encoding === 'windows-1252'` and answers U+20AC for 0x80. The
-//   WHATWG `latin1` label IS windows-1252, so it is never the ISO-8859-1 oracle. The identity is:
-//   LATIN1_OCTETS is built from `String.fromCharCode`, which is the coding's own definition.
-// - `TextDecoder('windows-1252')` maps 0x81, 0x8D, 0x8F, 0x90, and 0x9D to their C1 controls rather
-//   than refusing them, and `{ fatal: true }` does not change that — the probe read `ok` for every
-//   one of those slots under the fatal flag. So WINDOWS_1252_OCTETS is the oracle over the whole
-//   byte range and WINDOWS_1252_UNDEFINED names the bytes the sweep must exclude and pin directly.
-// - A fatal `TextDecoder` STRIPS a leading BOM unless `ignoreBOM` is set: the probe read length 2
-//   for `EF BB BF 68 69` by default and length 3 with `ignoreBOM: true`. The UTF-16LE oracle and
-//   `decodeUTF8` set it, because this package's round-trip law leaves its decoders no byte they may
-//   discard.
-//
-// `TextEncoder` is the UTF-8 encode oracle over well-formed text alone: the probe read `EF BF BD`
-// for a lone surrogate, so it replaces where `encodeUTF8` refuses.
+// - `TextDecoder('latin1')` is windows-1252, so LATIN1_OCTETS reads `String.fromCharCode` instead.
+// - The WHATWG windows-1252 index defines all 256 slots, so WINDOWS_1252_UNDEFINED names the bytes
+//   a sweep against WINDOWS_1252_OCTETS excludes.
+// - A fatal `TextDecoder` strips a leading BOM unless `ignoreBOM` is set.
 
-const UTF16LE_DECODER = new TextDecoder('utf-16le', { fatal: true, ignoreBOM: true })
 const WINDOWS_1252_DECODER = new TextDecoder('windows-1252')
 const UTF8_ENCODER = new TextEncoder()
 
@@ -450,21 +433,135 @@ export function decodeUTF8Oracle(bytes: Uint8Array): string | undefined {
 }
 
 /**
- * Decodes bytes through the platform's strict UTF-16LE decoder, reporting a refusal as `undefined`.
+ * Decodes UTF-16LE by walking code units and pairing surrogates, the walk `decodeUTF16LE` shipped in
+ * codec 0.0.14, answering `undefined` for an odd length and for an unpaired surrogate.
  *
- * The decoder keeps the leading BOM, for the same reason `decodeUTF8Oracle` does.
+ * It keeps a leading FF FE as U+FEFF, the stance the host decoder takes under `ignoreBOM`.
  */
 export function decodeUTF16LEOracle(bytes: Uint8Array): string | undefined {
-	try {
-		return UTF16LE_DECODER.decode(bytes)
-	} catch {
-		return undefined
+	if (bytes.length % 2 !== 0) return undefined
+	const text: string[] = []
+	const positions = Array.from({ length: bytes.length / 2 }, (_, index) => index * 2).values()
+	for (const index of positions) {
+		const unit = ((bytes[index + 1] ?? 0) << 8) | (bytes[index] ?? 0)
+		if (unit >= 0xdc00 && unit <= 0xdfff) return undefined
+		if (unit >= 0xd800 && unit <= 0xdbff) {
+			if (index + 4 > bytes.length) return undefined
+			const trail = ((bytes[index + 3] ?? 0) << 8) | (bytes[index + 2] ?? 0)
+			if (trail < 0xdc00 || trail > 0xdfff) return undefined
+			text.push(String.fromCharCode(unit, trail))
+			positions.next()
+			continue
+		}
+		text.push(String.fromCharCode(unit))
 	}
+	return text.join('')
 }
 
-/** Encodes well-formed text through the platform's UTF-8 encoder, which cannot report a refusal. */
-export function encodeUTF8Oracle(text: string): Uint8Array {
-	return UTF8_ENCODER.encode(text)
+/**
+ * Encodes text as UTF-8 code point by code point, the walk `encodeUTF8` shipped in codec 0.0.14,
+ * answering `undefined` for ill-formed text.
+ */
+export function encodeUTF8Oracle(text: string): Uint8Array<ArrayBuffer> | undefined {
+	if (!text.isWellFormed()) return undefined
+	const bytes = Array.from(text).flatMap((character) => {
+		const point = character.codePointAt(0) ?? 0
+		if (point < 0x80) {
+			return [point]
+		} else if (point < 0x800) {
+			return [0xc0 | (point >> 6), 0x80 | (point & 0x3f)]
+		} else if (point < 0x10000) {
+			return [0xe0 | (point >> 12), 0x80 | ((point >> 6) & 0x3f), 0x80 | (point & 0x3f)]
+		} else {
+			return [
+				0xf0 | (point >> 18),
+				0x80 | ((point >> 12) & 0x3f),
+				0x80 | ((point >> 6) & 0x3f),
+				0x80 | (point & 0x3f),
+			]
+		}
+	})
+	return Uint8Array.from(bytes)
+}
+
+/** Encodes text as ISO-8859-1 through a key walk, the walk `encodeLatin1` shipped in codec 0.0.14. */
+export function encodeLatin1Oracle(text: string): Uint8Array<ArrayBuffer> | undefined {
+	const bytes = new Uint8Array(text.length)
+	for (const index of bytes.keys()) {
+		const unit = text.charCodeAt(index)
+		if (unit > 0xff) return undefined
+		bytes[index] = unit
+	}
+	return bytes
+}
+
+/**
+ * Decodes ISO-8859-1 through the caller's own iterator, the walk `decodeLatin1` shipped in codec
+ * 0.0.14.
+ *
+ * It reads the caller's iterator, so a sweep runs it over plain views and the indexed-read cases
+ * assert the answer for a replaced iterator directly.
+ */
+export function decodeLatin1Oracle(bytes: Uint8Array): string {
+	return Iterator.from(bytes)
+		.map((byte) => String.fromCharCode(byte))
+		.toArray()
+		.join('')
+}
+
+/**
+ * Encodes text as Windows-1252 by searching the high table, the walk `encodeWindows1252` shipped in
+ * codec 0.0.14, answering `undefined` for a character outside the code page.
+ */
+export function encodeWindows1252Oracle(text: string): Uint8Array<ArrayBuffer> | undefined {
+	const entries = Object.entries(WINDOWS_1252_HIGH)
+	const bytes = new Uint8Array(text.length)
+	for (const index of bytes.keys()) {
+		const unit = text.charCodeAt(index)
+		if (unit < 0x80 || (unit >= 0xa0 && unit <= 0xff)) {
+			bytes[index] = unit
+			continue
+		}
+		const entry = entries.find(([, point]) => point === unit)
+		if (entry === undefined) return undefined
+		bytes[index] = Number(entry[0])
+	}
+	return bytes
+}
+
+/**
+ * Decodes Windows-1252 through the caller's own iterator, the walk `decodeWindows1252` shipped in
+ * codec 0.0.14, answering `undefined` for an undefined slot.
+ *
+ * It reads the caller's iterator, so a sweep runs it over plain views.
+ */
+export function decodeWindows1252Oracle(bytes: Uint8Array): string | undefined {
+	const text: string[] = []
+	for (const byte of bytes) {
+		if (byte < 0x80 || byte >= 0xa0) {
+			text.push(String.fromCharCode(byte))
+			continue
+		}
+		const point = WINDOWS_1252_HIGH[byte]
+		if (point === undefined) return undefined
+		text.push(String.fromCharCode(point))
+	}
+	return text.join('')
+}
+
+/**
+ * Encodes text as UTF-16LE through a position walk, the walk `encodeUTF16LE` shipped in codec
+ * 0.0.14, answering `undefined` for ill-formed text.
+ */
+export function encodeUTF16LEOracle(text: string): Uint8Array<ArrayBuffer> | undefined {
+	if (!text.isWellFormed()) return undefined
+	const bytes = new Uint8Array(text.length * 2)
+	for (const index of Array.from({ length: text.length }).keys()) {
+		const unit = text.charCodeAt(index)
+		bytes[index * 2] = unit & 0xff
+		bytes[index * 2 + 1] = (unit >> 8) & 0xff
+	}
+	return bytes
 }
 
 /**
@@ -478,6 +575,20 @@ export function createIteratedBytes(
 	const bytes = Uint8Array.from(values)
 	const iterator = [...yielded]
 	Object.defineProperty(bytes, Symbol.iterator, { value: iterator[Symbol.iterator].bind(iterator) })
+	return bytes
+}
+
+/**
+ * Builds bytes whose own `Symbol.iterator` getter throws, so a test reads whether a function reaches
+ * the iterator at all.
+ */
+export function createThrowingBytes(values: readonly number[]): Uint8Array<ArrayBuffer> {
+	const bytes = Uint8Array.from(values)
+	Object.defineProperty(bytes, Symbol.iterator, {
+		get() {
+			throw new Error('iterator reached')
+		},
+	})
 	return bytes
 }
 
@@ -1043,6 +1154,74 @@ export const UTF8_MUTANTS: ReadonlyArray<Uint8Array<ArrayBuffer>> = buildUTF8Mut
 	4,
 )
 
+/** Holds the code units where a UTF-16 rule changes its answer, so a drawn edit lands on one often. */
+export const UTF16LE_EDGE_UNITS: readonly number[] = Object.freeze([
+	0x0000, 0x0041, 0xd7ff, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0xe000, 0xfeff, 0xffff,
+])
+
+/**
+ * Applies one edit to a copy of UTF-16LE bytes: a code unit substitution, a code unit insertion, or
+ * a truncation at any byte, chosen by `mutation`, at the position `position` selects. The edited
+ * unit is drawn from UTF16LE_EDGE_UNITS when `choice` is even and is `value`'s low 16 bits otherwise.
+ */
+export function mutateUnits(
+	base: Uint8Array,
+	mutation: number,
+	position: number,
+	choice: number,
+	value: number,
+): Uint8Array<ArrayBuffer> {
+	const unit =
+		choice % 2 === 0 ? (UTF16LE_EDGE_UNITS[value % UTF16LE_EDGE_UNITS.length] ?? 0) : value & 0xffff
+	const pair = [unit & 0xff, unit >> 8]
+	const units = Math.floor(base.length / 2)
+	const gap = (position % (units + 1)) * 2
+	const at = units === 0 ? 0 : (position % units) * 2
+	const edit = units === 0 ? 1 : mutation % 3
+	return Uint8Array.from(
+		edit === 0
+			? [...base.subarray(0, at), ...pair, ...base.subarray(at + 2)]
+			: edit === 1
+				? [...base.subarray(0, gap), ...pair, ...base.subarray(gap)]
+				: base.subarray(0, position % (base.length + 1)),
+	)
+}
+
+/** Encodes each text as UTF-16LE and follows its bytes with `rounds` seeded mutants of them. */
+export function buildUTF16LEMutants(
+	texts: readonly string[],
+	seed: number,
+	rounds: number,
+): ReadonlyArray<Uint8Array<ArrayBuffer>> {
+	const draws = buildDraws(seed, texts.length * rounds * 4)
+	return texts.flatMap((text, index) => {
+		const base = Uint8Array.from(
+			{ length: text.length * 2 },
+			(_byte, position) => (text.charCodeAt(position >> 1) >> ((position & 1) * 8)) & 0xff,
+		)
+		return [
+			base,
+			...Array.from({ length: rounds }, (_, round) => {
+				const cursor = (index * rounds + round) * 4
+				return mutateUnits(
+					base,
+					draws[cursor] ?? 0,
+					draws[cursor + 1] ?? 0,
+					draws[cursor + 2] ?? 0,
+					draws[cursor + 3] ?? 0,
+				)
+			}),
+		]
+	})
+}
+
+/** Carries the UTF-16LE encodings of the seeded texts, each followed by four seeded mutants. */
+export const UTF16LE_MUTANTS: ReadonlyArray<Uint8Array<ArrayBuffer>> = buildUTF16LEMutants(
+	UTF8_SEEDED_TEXTS,
+	0x75743136,
+	4,
+)
+
 /** Carries 4,096 seeded buffers of 0 to 15 uniformly random bytes. */
 export const UTF8_RANDOM: ReadonlyArray<Uint8Array<ArrayBuffer>> = buildRandomBytes(
 	0x72616e64,
@@ -1219,6 +1398,45 @@ export function buildBenchText(runs: number, seed: number): string {
 	return Array.from({ length: runs }, (_, index) =>
 		drawBenchRun(draws[index * 3] ?? 0, draws[index * 3 + 1] ?? 0, draws[index * 3 + 2] ?? 0),
 	).join('')
+}
+
+// ── The charset bench fixtures ───────────────────────────────────────────────
+//
+// The cases `tests/src/core/helpers.bench.ts` reads for the charset faces: each reads its factor on
+// one input of CHARSET_BENCH_SIZE bytes or code units, and its short-input answers on
+// CHARSET_SHORT_COUNT inputs of 8 to 64 bytes.
+
+/** Holds the input size, in bytes or code units, at which each charset bench case reads its factor. */
+export const CHARSET_BENCH_SIZE = 4_000_000
+
+/** Holds the count of short inputs one pass of a short charset bench case walks. */
+export const CHARSET_SHORT_COUNT = 20_000
+
+/** Draws one seeded byte from a draw, never one of the undefined Windows-1252 slots. */
+export function drawDefinedByte(draw: number): number {
+	const byte = (draw >>> 8) & 0xff
+	return WINDOWS_1252_UNDEFINED.includes(byte) ? 0x41 : byte
+}
+
+/** Draws `length` seeded bytes, none an undefined Windows-1252 slot, so every charset face admits them. */
+export function buildCharsetBytes(length: number, seed: number): Uint8Array<ArrayBuffer> {
+	return Uint8Array.from(buildDraws(seed, length), drawDefinedByte)
+}
+
+/** Draws `count` seeded buffers of 8 to 64 bytes, none an undefined Windows-1252 slot. */
+export function buildShortBytes(
+	count: number,
+	seed: number,
+): ReadonlyArray<Uint8Array<ArrayBuffer>> {
+	const stride = 65
+	const draws = buildDraws(seed, count * stride)
+	return Array.from({ length: count }, (_, index) => {
+		const cursor = index * stride
+		const length = 8 + ((draws[cursor] ?? 0) % 57)
+		return Uint8Array.from({ length }, (_byte, position) =>
+			drawDefinedByte(draws[cursor + 1 + position] ?? 0),
+		)
+	})
 }
 
 /** Draws short bench texts of 1 to 23 characters: 7 in 10 ASCII, 2 in 10 2-byte, 1 in 10 3-byte. */

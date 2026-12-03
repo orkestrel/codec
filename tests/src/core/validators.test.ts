@@ -20,6 +20,10 @@ import {
 	isWindows1252,
 } from '@src/core'
 import {
+	createEmptiedViews,
+	createIteratedBytes,
+	createThrowingBytes,
+	decodeWindows1252Oracle,
 	FOREIGN,
 	FOREIGN_BYTES,
 	HEX_MEMBERSHIP,
@@ -86,6 +90,37 @@ describe('the iff law — each charset guard names exactly what its partial dire
 		)
 
 		expect(drift).toEqual([])
+	})
+})
+
+describe('the indexed reads — isWindows1252 reads its caller bytes by index', () => {
+	it('answers the indexed bytes of a view whose own iterator is replaced', () => {
+		const admitted = createIteratedBytes([0x41, 0x80], [0x81])
+		const refused = createIteratedBytes([0x41, 0x81], [0x80])
+
+		expect(isWindows1252(admitted)).toBe(true)
+		expect(isWindows1252(refused)).toBe(false)
+		expect(decodeWindows1252Oracle(admitted)).toBeUndefined()
+	})
+
+	it('answers a view whose iterator yields a long run of other bytes', () => {
+		const run = Array.from({ length: 100_000 }, () => 0x81)
+		const bytes = createIteratedBytes([0x68, 0x69], run)
+
+		expect(isWindows1252(bytes)).toBe(true)
+		expect(decodeWindows1252Oracle(bytes)).toBeUndefined()
+	})
+
+	it('answers without a throw a view whose iterator getter throws', () => {
+		const bytes = createThrowingBytes([0x68, 0x69])
+
+		expect(isWindows1252(bytes)).toBe(true)
+		expect(() => decodeWindows1252Oracle(bytes)).toThrow('iterator reached')
+	})
+
+	it.for(createEmptiedViews([0x68, 0xe2, 0x82, 0xac]))('answers true for $reason', (row) => {
+		expect(row.view).toHaveLength(0)
+		expect(isWindows1252(row.view)).toBe(true)
 	})
 })
 

@@ -2,34 +2,51 @@ import {
 	buildBenchBytes,
 	buildBenchStrings,
 	buildBenchText,
+	buildCharsetBytes,
+	buildShortBytes,
+	CHARSET_BENCH_SIZE,
+	CHARSET_SHORT_COUNT,
+	drawDefinedByte,
 	RFC_BENCH_SIZE,
+	WINDOWS_1252_UNDEFINED,
 	buildCodecTexts,
 	buildDraws,
 	buildRandomBytes,
+	buildUTF16LEMutants,
 	buildUTF8Mutants,
 	buildUTF8Texts,
 	createEmptiedViews,
 	createShrinkingBytes,
 	createIteratedBytes,
+	createThrowingBytes,
 	drawBenchRun,
 	drawCodePoint,
 	mutateBytes,
+	mutateUnits,
 	ShrinkingCopy,
 	SlicelessBytes,
+	UTF16LE_EDGE_UNITS,
+	UTF16LE_MUTANTS,
 	UTF8_BANDS,
 	UTF8_BENCH_RANGES,
 	UTF8_BOM_PERIOD,
 	UTF8_EDGE_BYTES,
+	UTF8_SEEDED_TEXTS,
 	UTF8_TEXT_LIMIT,
+	decodeLatin1Oracle,
 	decodeUTF16LEOracle,
 	decodeUTF8Oracle,
 	decodeBase64Oracle,
 	decodeBase64URLOracle,
 	decodeHexOracle,
+	decodeWindows1252Oracle,
 	encodeBase64Oracle,
 	encodeBase64URLOracle,
 	encodeHexOracle,
+	encodeLatin1Oracle,
+	encodeUTF16LEOracle,
 	encodeUTF8Oracle,
+	encodeWindows1252Oracle,
 	measureBase64Oracle,
 	measureBase64URLOracle,
 	measureHexOracle,
@@ -197,8 +214,50 @@ describe('setup oracles', () => {
 		)
 	})
 
-	it('retains the platform encoder replacement behavior for a lone surrogate', () => {
-		expect(encodeUTF8Oracle('\ud800')).toEqual(new Uint8Array([0xef, 0xbf, 0xbd]))
+	it('refuses a lone surrogate where the platform encoder writes U+FFFD', () => {
+		expect(encodeUTF8Oracle('\ud800')).toBeUndefined()
+		expect(encodeUTF8Oracle('a\udc00')).toBeUndefined()
+		expect(new TextEncoder().encode('\ud800')).toEqual(new Uint8Array([0xef, 0xbf, 0xbd]))
+	})
+
+	it('encodes ISO-8859-1 as the identity and refuses a code unit past 0xFF', () => {
+		expect(encodeLatin1Oracle('hé\u0080')).toEqual(new Uint8Array([0x68, 0xe9, 0x80]))
+		expect(encodeLatin1Oracle('Ā')).toBeUndefined()
+		expect(encodeLatin1Oracle('')).toEqual(new Uint8Array())
+	})
+
+	it('decodes ISO-8859-1 as the identity, U+0080 for 0x80', () => {
+		expect(decodeLatin1Oracle(new Uint8Array([0x68, 0xe9, 0x80]))).toBe('hé\u0080')
+		expect(decodeLatin1Oracle(new Uint8Array())).toBe('')
+	})
+
+	it('encodes Windows-1252 through the high table and refuses a C1 control', () => {
+		expect(encodeWindows1252Oracle('€Ÿaÿ')).toEqual(new Uint8Array([0x80, 0x9f, 0x61, 0xff]))
+		expect(encodeWindows1252Oracle('\u0081')).toBeUndefined()
+		expect(encodeWindows1252Oracle('Ā')).toBeUndefined()
+	})
+
+	it('decodes Windows-1252 through the high table and refuses an undefined slot', () => {
+		expect(decodeWindows1252Oracle(new Uint8Array([0x80, 0x9f, 0x61, 0xff]))).toBe('€Ÿaÿ')
+		expect(decodeWindows1252Oracle(new Uint8Array([0x61, 0x81]))).toBeUndefined()
+		expect(decodeWindows1252Oracle(new Uint8Array())).toBe('')
+	})
+
+	it('encodes UTF-16LE low byte first and refuses an unpaired surrogate', () => {
+		expect(encodeUTF16LEOracle('h€\u{1f600}')).toEqual(
+			new Uint8Array([0x68, 0x00, 0xac, 0x20, 0x3d, 0xd8, 0x00, 0xde]),
+		)
+		expect(encodeUTF16LEOracle('\ud800')).toBeUndefined()
+		expect(encodeUTF16LEOracle('')).toEqual(new Uint8Array())
+	})
+
+	it('builds bytes whose iterator getter throws while their indices hold', () => {
+		const bytes = createThrowingBytes([0xab, 0xcd])
+
+		expect(() => [...bytes]).toThrow('iterator reached')
+		expect(bytes[0]).toBe(0xab)
+		expect(bytes[1]).toBe(0xcd)
+		expect(bytes).toHaveLength(2)
 	})
 
 	it('measures UTF-8 widths and refuses a lone surrogate', () => {
@@ -326,6 +385,59 @@ describe('setup generators', () => {
 		expect(mutants[3]).toEqual(new Uint8Array([0xe2, 0x82, 0xac]))
 	})
 
+	it('applies a unit substitution, a unit insertion, or a truncation', () => {
+		const base = new Uint8Array([0x61, 0x00, 0x62, 0x00])
+
+		expect(mutateUnits(base, 0, 1, 1, 0xd800)).toEqual(new Uint8Array([0x61, 0x00, 0x00, 0xd8]))
+		expect(mutateUnits(base, 1, 1, 1, 0xdc00)).toEqual(
+			new Uint8Array([0x61, 0x00, 0x00, 0xdc, 0x62, 0x00]),
+		)
+		expect(mutateUnits(base, 2, 3, 1, 0)).toEqual(new Uint8Array([0x61, 0x00, 0x62]))
+		expect(mutateUnits(base, 0, 0, 0, 3)).toEqual(new Uint8Array([0x00, 0xd8, 0x62, 0x00]))
+		expect(UTF16LE_EDGE_UNITS[3]).toBe(0xd800)
+		expect(mutateUnits(new Uint8Array(), 2, 5, 1, 0x7a)).toEqual(new Uint8Array([0x7a, 0x00]))
+		expect(base).toEqual(new Uint8Array([0x61, 0x00, 0x62, 0x00]))
+	})
+
+	it('follows each UTF-16LE encoded text with its mutants', () => {
+		const mutants = buildUTF16LEMutants(['hi', '€'], 3, 2)
+
+		expect(mutants).toHaveLength(6)
+		expect(mutants[0]).toEqual(new Uint8Array([0x68, 0x00, 0x69, 0x00]))
+		expect(mutants[3]).toEqual(new Uint8Array([0xac, 0x20]))
+	})
+
+	it('reaches an unpaired lead and trail at each position, a final lead, and an odd length', () => {
+		const texts = UTF16LE_MUTANTS.filter((bytes) => bytes.length % 2 === 0).map((bytes) =>
+			String.fromCharCode(
+				...Array.from({ length: bytes.length / 2 }, (_, unit) => {
+					return (bytes[unit * 2 + 1] ?? 0) * 256 + (bytes[unit * 2] ?? 0)
+				}),
+			),
+		)
+
+		expect(UTF16LE_MUTANTS).toHaveLength(UTF8_SEEDED_TEXTS.length * 5)
+		expect(UTF16LE_MUTANTS.filter((bytes) => bytes.length % 2 === 1).length).toBeGreaterThan(0)
+		expect(
+			texts.filter((text) => /^[\ud800-\udbff](?![\udc00-\udfff])/.test(text)).length,
+		).toBeGreaterThan(0)
+		expect(
+			texts.filter((text) => /.[\ud800-\udbff](?![\udc00-\udfff])./s.test(text)).length,
+		).toBeGreaterThan(0)
+		expect(texts.filter((text) => /[\ud800-\udbff]$/.test(text)).length).toBeGreaterThan(0)
+		expect(texts.filter((text) => /^[\udc00-\udfff]/.test(text)).length).toBeGreaterThan(0)
+		expect(
+			texts.filter((text) => /.(?<![\ud800-\udbff])[\udc00-\udfff]./s.test(text)).length,
+		).toBeGreaterThan(0)
+		expect(
+			texts.filter((text) => /(?<![\ud800-\udbff])[\udc00-\udfff]$/.test(text)).length,
+		).toBeGreaterThan(0)
+		expect(texts.filter((text) => text.isWellFormed()).length).toBeGreaterThan(0)
+		expect(
+			UTF16LE_MUTANTS.filter((bytes) => decodeUTF16LEOracle(bytes) === undefined).length,
+		).toBeGreaterThan(0)
+	})
+
 	it('draws random buffers shorter than the limit', () => {
 		const buffers = buildRandomBytes(5, 128, 4)
 
@@ -390,6 +502,37 @@ describe('setup bench fixtures', () => {
 		expect(text.isWellFormed()).toBe(true)
 		expect([...widths].sort()).toEqual([1, 2, 3, 4])
 		expect(ascii.length / Array.from(text).length).toBeGreaterThan(0.5)
+	})
+
+	it('draws a defined Windows-1252 byte from a draw, replacing an undefined slot', () => {
+		expect(drawDefinedByte(0x80 << 8)).toBe(0x80)
+		expect(drawDefinedByte(0x81 << 8)).toBe(0x41)
+		expect(drawDefinedByte(0x9d << 8)).toBe(0x41)
+		expect(drawDefinedByte(0xff << 8)).toBe(0xff)
+		expect(drawDefinedByte(0x1234_5678)).toBe(0x56)
+	})
+
+	it('draws the bench bytes at the length asked, without an undefined slot, from a seed', () => {
+		const bytes = buildCharsetBytes(5000, 3)
+
+		expect(bytes).toHaveLength(5000)
+		expect(bytes).toEqual(buildCharsetBytes(5000, 3))
+		expect(new Set(bytes).size).toBeGreaterThan(200)
+		expect(bytes.some((byte) => WINDOWS_1252_UNDEFINED.includes(byte))).toBe(false)
+		expect(CHARSET_BENCH_SIZE).toBeGreaterThan(CHARSET_SHORT_COUNT)
+	})
+
+	it('draws short buffers of 8 to 64 bytes without an undefined slot', () => {
+		const buffers = buildShortBytes(500, 9)
+		const lengths = buffers.map((bytes) => bytes.length)
+
+		expect(buffers).toHaveLength(500)
+		expect(buffers).toEqual(buildShortBytes(500, 9))
+		expect(Math.min(...lengths)).toBe(8)
+		expect(Math.max(...lengths)).toBe(64)
+		expect(
+			buffers.some((bytes) => bytes.some((byte) => WINDOWS_1252_UNDEFINED.includes(byte))),
+		).toBe(false)
 	})
 
 	it('draws short texts of 1 to 23 characters', () => {

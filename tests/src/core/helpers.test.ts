@@ -28,20 +28,26 @@ import {
 	measureHex,
 	measureUTF8,
 } from '@src/core'
-import { WINDOWS_1252_HIGH } from '../../../src/core/constants.js'
+import { WINDOWS_1252_BYTES, WINDOWS_1252_HIGH } from '../../../src/core/constants.js'
 import {
+	decodeLatin1Oracle,
 	decodeUTF8Oracle,
 	decodeUTF16LEOracle,
+	decodeWindows1252Oracle,
 	createEmptiedViews,
 	createIteratedBytes,
 	createShrinkingBytes,
+	createThrowingBytes,
 	decodeBase64Oracle,
 	decodeBase64URLOracle,
 	decodeHexOracle,
 	encodeBase64Oracle,
 	encodeBase64URLOracle,
 	encodeHexOracle,
+	encodeLatin1Oracle,
 	encodeUTF8Oracle,
+	encodeUTF16LEOracle,
+	encodeWindows1252Oracle,
 	measureBase64Oracle,
 	measureBase64URLOracle,
 	measureHexOracle,
@@ -76,6 +82,7 @@ import {
 	UTF8_SEEDED_TEXTS,
 	UTF8_TRUNCATIONS,
 	UTF16_REFUSALS,
+	UTF16LE_MUTANTS,
 	VECTORS,
 	WINDOWS_1252_INDEX,
 	WINDOWS_1252_OCTETS,
@@ -397,10 +404,9 @@ describe('the alphabets', () => {
 // `decode*` takes bytes. The two laws survive that inversion unchanged, and the following sweeps
 // drive them in the direction each coding's partial function points.
 //
-// Every platform oracle here was probed before a sweep was written against it, and each probed
-// divergence bounds the population the oracle is allowed to judge. The `latin1` label is not used
-// at all: it reports `encoding === 'windows-1252'`, so `String.fromCharCode` — the coding's own
-// definition — is the ISO-8859-1 oracle instead, carried by LATIN1_OCTETS.
+// The `latin1` label is not an oracle: it reports `encoding === 'windows-1252'`, so
+// `String.fromCharCode` — the coding's own definition — is the ISO-8859-1 oracle instead, carried by
+// LATIN1_OCTETS.
 
 describe('the round-trip law — the charset codings', () => {
 	it('round-trips every well-formed text through UTF-8 and UTF-16LE', () => {
@@ -623,7 +629,7 @@ describe('the strict refusals — each charset door, pinned', () => {
 })
 
 describe('the oracles — the same codings, read by a mechanism that can disagree', () => {
-	it('decodes every byte pair the way the strict UTF-8 and UTF-16LE decoders do', () => {
+	it('decodes every byte pair the way the shipped UTF-8 and UTF-16LE walks do', () => {
 		const drift = Array.from(OCTETS).flatMap((first) =>
 			Array.from(OCTETS).flatMap((second) => {
 				const differences: string[] = []
@@ -740,10 +746,10 @@ describe('the oracles — the same codings, read by a mechanism that can disagre
 		expect(drift).toEqual([])
 	})
 
-	it('encodes every well-formed text the way the platform encoder does', () => {
+	it('encodes every well-formed text the way the shipped UTF-8 walk does', () => {
 		const drift = TEXTS.flatMap((text) => {
 			const ours = requireValue(encodeUTF8(text), JSON.stringify(text))
-			const theirs = encodeUTF8Oracle(text)
+			const theirs = requireValue(encodeUTF8Oracle(text), JSON.stringify(text))
 			if (ours.length !== theirs.length) return [`length ${JSON.stringify(text)}`]
 			return theirs.some((byte, index) => ours[index] !== byte) ? [JSON.stringify(text)] : []
 		})
@@ -752,7 +758,7 @@ describe('the oracles — the same codings, read by a mechanism that can disagre
 		expect(drift).toEqual([])
 	})
 
-	it('reads its own UTF-16LE encodings back through the platform decoder', () => {
+	it('reads its own UTF-16LE encodings back through the shipped UTF-16LE walk', () => {
 		const drift = TEXTS.flatMap((text) => {
 			const bytes = requireValue(encodeUTF16LE(text), JSON.stringify(text))
 			return decodeUTF16LEOracle(bytes) !== text ? [JSON.stringify(text)] : []
@@ -1175,5 +1181,236 @@ describe('the counted walks — each answers what its shipped walk answered', ()
 		expect(decodeHex('AB')).toBeUndefined()
 		expect(decodeHex('a')).toBeUndefined()
 		expect(decodeHex('0x')).toBeUndefined()
+	})
+})
+
+// Seven charset faces moved off their shipped walks: `encodeUTF8` and `decodeUTF16LE` onto the host,
+// `decodeLatin1` and `decodeWindows1252` onto the host decoder through widened pairs, and the three
+// encode walks onto counted loops. Each row holds the face against the walk it shipped in codec
+// 0.0.14 over every one- and two-byte input, the octet space, the seeded populations, and the
+// refusal tables. The two decode walks read the caller's iterator, so these sweeps run over plain
+// views and the indexed-read cases below assert the replaced-iterator answer directly.
+describe('the charset walks — each answers what its shipped walk answered', () => {
+	const units = Array.from({ length: 0x10000 }, (_, unit) => String.fromCharCode(unit))
+	const texts = [
+		...TEXTS,
+		...SURROGATE_TEXTS,
+		...ILL_FORMED.map((row) => row.text),
+		...LATIN1_REFUSALS.map((row) => row.text),
+		...WINDOWS_1252_REFUSALS.map((row) => row.text),
+		...UTF8_SEEDED_TEXTS,
+		...units,
+	]
+	const singles = Array.from(OCTETS, (value) => new Uint8Array([value]))
+	const pairs = Array.from(OCTETS).flatMap((first) =>
+		Array.from(OCTETS, (second) => new Uint8Array([first, second])),
+	)
+	const buffers = [
+		new Uint8Array(),
+		OCTETS,
+		...singles,
+		...pairs,
+		...UTF8_RANDOM,
+		...UTF8_MUTANTS,
+		...UTF16LE_MUTANTS,
+		...[...UTF8_REFUSALS, ...UTF16_REFUSALS].map((row) => new Uint8Array(row.bytes)),
+	]
+
+	it.for([
+		{ name: 'UTF-8', ours: encodeUTF8, theirs: encodeUTF8Oracle },
+		{ name: 'Latin-1', ours: encodeLatin1, theirs: encodeLatin1Oracle },
+		{ name: 'Windows-1252', ours: encodeWindows1252, theirs: encodeWindows1252Oracle },
+		{ name: 'UTF-16LE', ours: encodeUTF16LE, theirs: encodeUTF16LEOracle },
+	])('encodes every text the way the shipped $name walk does', (row) => {
+		const answers = texts.map((text) => ({ text, ours: row.ours(text), theirs: row.theirs(text) }))
+
+		expect(
+			answers.filter((answer) => answer.ours?.toString() !== answer.theirs?.toString()),
+		).toEqual([])
+		expect(answers.filter((answer) => answer.ours instanceof Uint8Array).length).toBeGreaterThan(0)
+		expect(answers.filter((answer) => answer.theirs === undefined).length).toBeGreaterThan(0)
+		expect(answers.filter((answer) => answer.theirs !== undefined).length).toBeGreaterThan(0)
+	})
+
+	it.for([
+		{ name: 'Latin-1', ours: decodeLatin1, theirs: decodeLatin1Oracle },
+		{ name: 'Windows-1252', ours: decodeWindows1252, theirs: decodeWindows1252Oracle },
+		{ name: 'UTF-16LE', ours: decodeUTF16LE, theirs: decodeUTF16LEOracle },
+	])('decodes every buffer the way the shipped $name walk does', (row) => {
+		const answers = buffers.map((bytes) => ({
+			bytes,
+			ours: row.ours(bytes),
+			theirs: row.theirs(bytes),
+		}))
+
+		expect(answers.filter((answer) => answer.ours !== answer.theirs)).toEqual([])
+		expect(answers.length).toBeGreaterThan(OCTETS.length * OCTETS.length)
+		expect(answers.filter((answer) => (answer.theirs?.length ?? 0) > 1).length).toBeGreaterThan(0)
+	})
+
+	it('reaches both answers of each partial decoder in the buffers it sweeps', () => {
+		const windows = buffers.map((bytes) => decodeWindows1252Oracle(bytes))
+		const utf16 = buffers.map((bytes) => decodeUTF16LEOracle(bytes))
+
+		expect(windows.filter((text) => text === undefined).length).toBeGreaterThan(0)
+		expect(windows.filter((text) => text !== undefined).length).toBeGreaterThan(0)
+		expect(utf16.filter((text) => text === undefined).length).toBeGreaterThan(0)
+		expect(utf16.filter((text) => text !== undefined).length).toBeGreaterThan(0)
+	})
+
+	it('refuses every pinned refusal row on the rewritten faces', () => {
+		expect(LATIN1_REFUSALS.filter((row) => encodeLatin1(row.text) !== undefined)).toEqual([])
+		expect(
+			WINDOWS_1252_REFUSALS.filter((row) => encodeWindows1252(row.text) !== undefined),
+		).toEqual([])
+		expect(ILL_FORMED.filter((row) => encodeUTF16LE(row.text) !== undefined)).toEqual([])
+		expect(
+			UTF16_REFUSALS.filter((row) => decodeUTF16LE(new Uint8Array(row.bytes)) !== undefined),
+		).toEqual([])
+		expect(
+			WINDOWS_1252_UNDEFINED.filter(
+				(value) => decodeWindows1252(new Uint8Array([value])) !== undefined,
+			),
+		).toEqual([])
+	})
+
+	it('answers a view at byteOffset 0 over a buffer of exactly its length from encodeUTF8', () => {
+		const lengths = [0, 1, 4096, 4_000_000]
+		const answers = lengths.map((length) => requireValue(encodeUTF8('a'.repeat(length))))
+
+		expect(answers.map((bytes) => bytes.length)).toEqual(lengths)
+		expect(answers.map((bytes) => bytes.byteOffset)).toEqual([0, 0, 0, 0])
+		expect(answers.map((bytes) => bytes.buffer.byteLength)).toEqual(lengths)
+		expect(requireValue(encodeUTF8('é€😀')).buffer.byteLength).toBe(9)
+	})
+})
+
+describe('the Windows-1252 byte table — the exact inverse of the high table', () => {
+	it('holds one entry per high-table entry and maps each back', () => {
+		const high = Object.entries(WINDOWS_1252_HIGH)
+		const inverse = Object.entries(WINDOWS_1252_BYTES)
+
+		expect(inverse).toHaveLength(high.length)
+		expect(high.filter(([byte, point]) => WINDOWS_1252_BYTES[point] !== Number(byte))).toEqual([])
+		expect(inverse.filter(([point, byte]) => WINDOWS_1252_HIGH[byte] !== Number(point))).toEqual([])
+		expect(Object.isFrozen(WINDOWS_1252_BYTES)).toBe(true)
+	})
+
+	it('reads the byte table entry by entry against the published index', () => {
+		const index = Object.entries(WINDOWS_1252_INDEX)
+		const drift = index.filter(
+			([byte, character]) => WINDOWS_1252_BYTES[character.codePointAt(0) ?? -1] !== Number(byte),
+		)
+
+		expect(index).toHaveLength(Object.keys(WINDOWS_1252_BYTES).length)
+		expect(drift).toEqual([])
+	})
+
+	it('holds no entry for an undefined slot, a C1 control, or a Latin-1 character', () => {
+		const values = Object.values(WINDOWS_1252_BYTES)
+
+		expect(values.filter((byte) => WINDOWS_1252_UNDEFINED.includes(byte))).toEqual([])
+		expect(Object.keys(WINDOWS_1252_BYTES).filter((point) => Number(point) <= 0xff)).toEqual([])
+	})
+})
+
+describe('the indexed reads — a face reads its caller bytes by index', () => {
+	it('decodes the indexed bytes of a view whose own iterator is replaced', () => {
+		const latin = createIteratedBytes([0x68, 0xe9, 0x80], [0x01])
+		const windows = createIteratedBytes([0x41, 0x80, 0x95], [0x01])
+
+		expect(decodeLatin1(latin)).toBe('hé\u0080')
+		expect(decodeWindows1252(windows)).toBe('A€•')
+		expect(decodeLatin1Oracle(latin)).toBe('\u0001')
+		expect(decodeWindows1252Oracle(windows)).toBe('\u0001')
+	})
+
+	it('decodes the indexed bytes of a view whose iterator yields a long run of other bytes', () => {
+		const run = Array.from({ length: 100_000 }, () => 0x41)
+		const latin = createIteratedBytes([0x68, 0x69], run)
+		const windows = createIteratedBytes([0x68, 0x69], run)
+
+		expect(decodeLatin1(latin)).toBe('hi')
+		expect(decodeWindows1252(windows)).toBe('hi')
+		expect(decodeLatin1Oracle(latin)).toHaveLength(run.length)
+		expect(decodeWindows1252Oracle(windows)).toHaveLength(run.length)
+	})
+
+	it('decodes without a throw a view whose iterator getter throws', () => {
+		const bytes = createThrowingBytes([0x68, 0x69])
+
+		expect(decodeLatin1(bytes)).toBe('hi')
+		expect(decodeWindows1252(bytes)).toBe('hi')
+		expect(() => decodeLatin1Oracle(bytes)).toThrow('iterator reached')
+		expect(() => decodeWindows1252Oracle(bytes)).toThrow('iterator reached')
+	})
+
+	it.for(createEmptiedViews([0x68, 0xe2, 0x82, 0xac]))(
+		'decodes the empty text for $reason',
+		(row) => {
+			expect(row.view).toHaveLength(0)
+			expect(decodeLatin1(row.view)).toBe('')
+			expect(decodeWindows1252(row.view)).toBe('')
+			expect(decodeUTF16LE(row.view)).toBe('')
+			expect(() => decodeLatin1Oracle(row.view)).toThrow(TypeError)
+		},
+	)
+
+	it('refuses an undefined slot in a view whose own iterator is replaced', () => {
+		const bytes = createIteratedBytes([0x41, 0x81], [0x42])
+
+		expect(decodeWindows1252(bytes)).toBeUndefined()
+		expect(decodeWindows1252Oracle(bytes)).toBe('B')
+	})
+})
+
+describe('the host decoder — decodeUTF16LE answers what the shipped walk answered', () => {
+	it('keeps a leading and a mid-stream FF FE as U+FEFF', () => {
+		expect(decodeUTF16LE(new Uint8Array([0xff, 0xfe]))).toBe(BOM)
+		expect(decodeUTF16LE(new Uint8Array([0xff, 0xfe, 0x69, 0x00]))).toBe(`${BOM}i`)
+		expect(decodeUTF16LE(new Uint8Array([0x68, 0x00, 0xff, 0xfe, 0x69, 0x00]))).toBe(`h${BOM}i`)
+	})
+
+	it('refuses every odd length, shared and resizable views included', () => {
+		const odd = Array.from({ length: 9 }, (_, index) => OCTETS.slice(0, index * 2 + 1))
+		const shared = new SlicelessBytes(new SharedArrayBuffer(3), [0x68, 0x00, 0x69])
+		const growable = new SlicelessBytes(
+			new ArrayBuffer(3, { maxByteLength: 8 }),
+			[0x68, 0x00, 0x69],
+		)
+
+		expect(odd.filter((bytes) => decodeUTF16LE(bytes) !== undefined)).toEqual([])
+		expect(decodeUTF16LE(shared)).toBeUndefined()
+		expect(decodeUTF16LE(growable)).toBeUndefined()
+	})
+
+	it('decodes a view over a shared or a resizable buffer the way it decodes a copy', () => {
+		const values = [0x68, 0x00, 0xac, 0x20, 0x3d, 0xd8, 0x00, 0xde]
+		const shared = new SlicelessBytes(new SharedArrayBuffer(8), values)
+		const growable = new SlicelessBytes(new ArrayBuffer(8, { maxByteLength: 16 }), values)
+		const refused = new SlicelessBytes(new SharedArrayBuffer(4), [0x68, 0x00, 0x00, 0xd8])
+		const species = createShrinkingBytes(values)
+
+		expect(shared.buffer).toBeInstanceOf(SharedArrayBuffer)
+		expect(decodeUTF16LE(shared)).toBe('h€😀')
+		expect(decodeUTF16LE(growable)).toBe('h€😀')
+		expect(decodeUTF16LE(species)).toBe('h€😀')
+		expect(species).toHaveLength(values.length)
+		expect(decodeUTF16LE(refused)).toBeUndefined()
+		expect(decodeUTF16LE(new Uint8Array(new SharedArrayBuffer(0)))).toBe('')
+	})
+
+	it('decodes a subarray at a nonzero byteOffset from its own bytes alone', () => {
+		const buffer = new Uint8Array([0x00, 0xd8, 0x68, 0x00, 0x69, 0x00, 0x00, 0xd8])
+
+		expect(decodeUTF16LE(buffer.subarray(2, 6))).toBe('hi')
+		expect(decodeUTF16LE(buffer.subarray(0, 4))).toBeUndefined()
+		expect(decodeUTF16LE(buffer.subarray(2))).toBeUndefined()
+	})
+
+	it('answers a refused call and then an accepted call on the same module instance', () => {
+		expect(decodeUTF16LE(new Uint8Array([0x00, 0xd8]))).toBeUndefined()
+		expect(decodeUTF16LE(new Uint8Array([0x00, 0xdc]))).toBeUndefined()
+		expect(decodeUTF16LE(new Uint8Array([0x68, 0x00]))).toBe('h')
 	})
 })
