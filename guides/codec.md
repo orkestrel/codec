@@ -9,7 +9,8 @@ A coding is a spec-named, stateless mapping with one canonical spelling per inpu
 `encode*` that produces only the canonical form, a `decode*` that accepts exactly that form and
 answers `undefined` for everything else, and an `is*` guard that names the exact set the partial
 direction accepts. Three host objects stand behind the faces. `TextEncoder` stands behind
-`encodeUTF8`. The fatal `utf-8` `TextDecoder` stands behind `decodeUTF8`, and behind `encodeBase64`,
+`encodeUTF8` for a text longer than 43 code units; a shorter text takes the function's own counted
+walk, which the 2026-12-03 fresh-process probe reads faster at those lengths. The fatal `utf-8` `TextDecoder` stands behind `decodeUTF8`, and behind `encodeBase64`,
 `encodeBase64URL`, and `encodeHex`, which hand it the ASCII codes they write. The fatal `utf-16le`
 `TextDecoder` stands behind `decodeUTF16LE`, `decodeLatin1`, and `decodeWindows1252`. `isUTF8`,
 `isWindows1252`, and `isUTF16LE` reach those decoders through the function each one asks, and every

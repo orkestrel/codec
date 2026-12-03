@@ -4,6 +4,7 @@ import {
 	HEX_ALPHABET,
 	UTF16LE_DECODER,
 	UTF8_DECODER,
+	UTF8_ENCODE_LIMIT,
 	UTF8_ENCODER,
 	WINDOWS_1252_BYTES,
 	WINDOWS_1252_HIGH,
@@ -409,8 +410,9 @@ export function decodeBase64URL(text: string): Uint8Array<ArrayBuffer> | undefin
  */
 export function encodeHex(bytes: Uint8Array): string {
 	const alphabet = HEX_ALPHABET
-	const codes = new Uint8Array(bytes.length * 2)
-	for (let index = 0; index < bytes.length; index++) {
+	const length = bytes.length
+	const codes = new Uint8Array(length * 2)
+	for (let index = 0; index < length; index++) {
 		const byte = bytes[index] ?? 0
 		codes[index * 2] = alphabet.charCodeAt(byte >> 4)
 		codes[index * 2 + 1] = alphabet.charCodeAt(byte & 0x0f)
@@ -817,7 +819,38 @@ export function measureUTF8(text: string): number | undefined {
  */
 export function encodeUTF8(text: string): Uint8Array<ArrayBuffer> | undefined {
 	if (!text.isWellFormed()) return undefined
-	return UTF8_ENCODER.encode(text)
+	const length = text.length
+	if (length > UTF8_ENCODE_LIMIT) return UTF8_ENCODER.encode(text)
+	// A surrogate unit counts 2 bytes, so a pair counts the 4 its code point takes.
+	let size = 0
+	for (let index = 0; index < length; index++) {
+		const unit = text.charCodeAt(index)
+		size += unit < 0x80 ? 1 : unit < 0x800 || (unit >= 0xd800 && unit <= 0xdfff) ? 2 : 3
+	}
+	const bytes = new Uint8Array(size)
+	let offset = 0
+	for (let index = 0; index < length; index++) {
+		const point = text.codePointAt(index) ?? 0
+		if (point < 0x80) {
+			bytes[offset++] = point
+		} else if (point < 0x800) {
+			bytes[offset++] = 0xc0 | (point >> 6)
+			bytes[offset++] = 0x80 | (point & 0x3f)
+		} else if (point >= 0xdc00 && point <= 0xdfff) {
+			// The well-formed check leaves a trail only behind its lead, which wrote the pair.
+			continue
+		} else if (point < 0x10000) {
+			bytes[offset++] = 0xe0 | (point >> 12)
+			bytes[offset++] = 0x80 | ((point >> 6) & 0x3f)
+			bytes[offset++] = 0x80 | (point & 0x3f)
+		} else {
+			bytes[offset++] = 0xf0 | (point >> 18)
+			bytes[offset++] = 0x80 | ((point >> 12) & 0x3f)
+			bytes[offset++] = 0x80 | ((point >> 6) & 0x3f)
+			bytes[offset++] = 0x80 | (point & 0x3f)
+		}
+	}
+	return bytes
 }
 
 /**
@@ -906,10 +939,11 @@ export function encodeLatin1(text: string): Uint8Array<ArrayBuffer> | undefined 
  * ```
  */
 export function decodeLatin1(bytes: Uint8Array): string {
-	if (bytes.length === 0) return ''
+	const length = bytes.length
+	if (length === 0) return ''
 	// The pairs let the host decoder build the string in one call.
-	const pairs = new Uint8Array(bytes.length * 2)
-	for (let index = 0; index < bytes.length; index++) {
+	const pairs = new Uint8Array(length * 2)
+	for (let index = 0; index < length; index++) {
 		pairs[index * 2] = bytes[index] ?? 0
 	}
 	return UTF16LE_DECODER.decode(pairs)
@@ -973,10 +1007,11 @@ export function encodeWindows1252(text: string): Uint8Array<ArrayBuffer> | undef
  * ```
  */
 export function decodeWindows1252(bytes: Uint8Array): string | undefined {
-	if (bytes.length === 0) return ''
+	const length = bytes.length
+	if (length === 0) return ''
 	// The pairs let the host decoder build the string in one call.
-	const pairs = new Uint8Array(bytes.length * 2)
-	for (let index = 0; index < bytes.length; index++) {
+	const pairs = new Uint8Array(length * 2)
+	for (let index = 0; index < length; index++) {
 		const byte = bytes[index] ?? 0
 		if (byte < 0x80 || byte >= 0xa0) {
 			pairs[index * 2] = byte

@@ -28,7 +28,11 @@ import {
 	measureHex,
 	measureUTF8,
 } from '@src/core'
-import { WINDOWS_1252_BYTES, WINDOWS_1252_HIGH } from '../../../src/core/constants.js'
+import {
+	UTF8_ENCODE_LIMIT,
+	WINDOWS_1252_BYTES,
+	WINDOWS_1252_HIGH,
+} from '../../../src/core/constants.js'
 import {
 	decodeLatin1Oracle,
 	decodeUTF8Oracle,
@@ -54,6 +58,9 @@ import {
 	measureUTF8Oracle,
 	SURROGATE_TEXTS,
 	WIDE_TEXTS,
+	ASCII_TEXTS,
+	createGrowingBytes,
+	GrowingLength,
 	HEX_MEASURE_TEXTS,
 	HEX_MEASURES,
 	HEX_OCTETS,
@@ -965,7 +972,8 @@ describe('the host decoder — decodeUTF8 answers what the shipped walk answered
 
 // Four walks moved to counted loops: `measureHex`, `measureBase64`, `measureUTF8`, and `encodeHex`
 // index their input instead of allocating a position array or an iterator chain. Each row holds the
-// function against the walk it shipped in codec 0.0.12 over the populations the law sweeps already
+// function against its shipped walk, from codec 0.0.14 for `measureHex`, `measureBase64`, and
+// `encodeHex` and from codec 0.0.12 for `measureUTF8`, over the populations the law sweeps already
 // read, plus the rows a code-unit walk could miscount: lone surrogates, astral pairs, odd-length
 // hex, and uppercase hex. A count beside each row shows its population reaches both answers.
 describe('the counted walks — each answers what its shipped walk answered', () => {
@@ -1044,6 +1052,7 @@ describe('the counted walks — each answers what its shipped walk answered', ()
 		...MEASURE_TEXTS,
 		...HEX_MEASURE_TEXTS,
 		...WIDE_TEXTS,
+		...ASCII_TEXTS,
 	]
 	const rfcBuffers = [
 		...Array.from({ length: OCTETS.length + 1 }, (_, length) => OCTETS.slice(0, length)),
@@ -1274,6 +1283,39 @@ describe('the charset walks — each answers what its shipped walk answered', ()
 		).toEqual([])
 	})
 
+	it('encodes each text the way the shipped walk does on either side of the walk limit', () => {
+		const lengths = [UTF8_ENCODE_LIMIT - 1, UTF8_ENCODE_LIMIT, UTF8_ENCODE_LIMIT + 1]
+		const boundary = lengths.flatMap((length) => [
+			'a'.repeat(length),
+			'é'.repeat(length),
+			'€'.repeat(length),
+			'😀'.repeat(Math.floor(length / 2)) + 'a'.repeat(length % 2),
+			'a'.repeat(length % 2) + '😀'.repeat(Math.floor(length / 2)),
+			Array.from({ length }, (_, index) => ['a', 'é', '€', '￿'][index % 4]).join(''),
+			'a'.repeat(length - 2) + '😀',
+			'a'.repeat(length - 1) + '\ud800',
+			'\udc00' + 'a'.repeat(length - 1),
+		])
+		const answers = boundary.map((text) => ({
+			text,
+			ours: encodeUTF8(text),
+			theirs: encodeUTF8Oracle(text),
+		}))
+
+		expect([...new Set(boundary.map((text) => text.length))]).toEqual(lengths)
+		expect(
+			answers.filter((answer) => answer.ours?.toString() !== answer.theirs?.toString()),
+		).toEqual([])
+		expect(
+			answers.filter(
+				(answer) =>
+					answer.ours !== undefined &&
+					(answer.ours.byteOffset !== 0 || answer.ours.buffer.byteLength !== answer.ours.length),
+			),
+		).toEqual([])
+		expect(answers.filter((answer) => answer.theirs === undefined)).toHaveLength(6)
+	})
+
 	it('answers a view at byteOffset 0 over a buffer of exactly its length from encodeUTF8', () => {
 		const lengths = [0, 1, 4096, 4_000_000]
 		const answers = lengths.map((length) => requireValue(encodeUTF8('a'.repeat(length))))
@@ -1361,6 +1403,31 @@ describe('the indexed reads — a face reads its caller bytes by index', () => {
 
 		expect(decodeWindows1252(bytes)).toBeUndefined()
 		expect(decodeWindows1252Oracle(bytes)).toBe('B')
+	})
+})
+
+// A view whose own `length` getter answers more on each read is outside the input domain; these
+// cases pin only that each walk reads the length once and so ends.
+describe('the length reads — a face reads its caller length once', () => {
+	it('encodes a view whose own length grows on every read as hex after one read', () => {
+		const counter = new GrowingLength(1)
+
+		expect(encodeHex(createGrowingBytes([0x68], counter))).toBe('68')
+		expect(counter.reads).toBe(1)
+	})
+
+	it('decodes a view whose own length grows on every read as Latin-1 after one read', () => {
+		const counter = new GrowingLength(1)
+
+		expect(decodeLatin1(createGrowingBytes([0x68], counter))).toBe('h')
+		expect(counter.reads).toBe(1)
+	})
+
+	it('decodes a view whose own length grows on every read as Windows-1252 after one read', () => {
+		const counter = new GrowingLength(1)
+
+		expect(decodeWindows1252(createGrowingBytes([0x68], counter))).toBe('h')
+		expect(counter.reads).toBe(1)
 	})
 })
 

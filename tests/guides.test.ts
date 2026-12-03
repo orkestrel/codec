@@ -30,6 +30,7 @@ const INTERNAL: readonly string[] = Object.freeze([
 	'const UTF16LE_DECODER',
 	'const UTF8_DECODER',
 	'const UTF8_ENCODER',
+	'const UTF8_ENCODE_LIMIT',
 	'const WINDOWS_1252_BYTES',
 	'const WINDOWS_1252_HIGH',
 ])

@@ -366,6 +366,64 @@ export const WIDE_TEXTS: readonly string[] = Array.from(
 		),
 	)
 
+/**
+ * Carries every text that holds one code unit from U+0000 to U+007F that no Base64, base64url, or
+ * hex alphabet holds, at each position of each {@link WIDE_FRAMES} group, framed by valid
+ * characters.
+ *
+ * Each of those units sits beside or between the ranges a walk classifies, so a range bound moved
+ * by one admits a text the walk shipped in codec 0.0.14 refuses.
+ */
+export const ASCII_TEXTS: readonly string[] = Array.from({ length: 0x80 }, (_, unit) =>
+	String.fromCharCode(unit),
+)
+	.filter((character) => !(RFC_STANDARD + RFC_URL + HEX_ALPHABET).includes(character))
+	.flatMap((character) =>
+		WIDE_FRAMES.flatMap(([before, group, after]) =>
+			Array.from(
+				group,
+				(_, position) =>
+					before + group.slice(0, position) + character + group.slice(position + 1) + after,
+			),
+		),
+	)
+
+/** Holds the reads after which a {@link GrowingLength} throws, so a walk that rereads it ends. */
+export const GROWING_READ_LIMIT = 100_000
+
+/**
+ * Counts the reads of a view's own `length` getter. It answers the view's true length on the first
+ * read and one more on each later read, and throws past {@link GROWING_READ_LIMIT} reads.
+ */
+export class GrowingLength {
+	readonly #base: number
+	#reads = 0
+
+	constructor(base: number) {
+		this.#base = base
+	}
+
+	get reads(): number {
+		return this.#reads
+	}
+
+	read(): number {
+		this.#reads += 1
+		if (this.#reads > GROWING_READ_LIMIT) throw new Error('length read past the limit')
+		return this.#base + this.#reads - 1
+	}
+}
+
+/** Builds bytes whose own `length` getter answers through `counter`, which counts each read. */
+export function createGrowingBytes(
+	values: readonly number[],
+	counter: GrowingLength,
+): Uint8Array<ArrayBuffer> {
+	const bytes = Uint8Array.from(values)
+	Object.defineProperty(bytes, 'length', { get: () => counter.read() })
+	return bytes
+}
+
 /** Sizes the RFC 4648 bench inputs in bytes and code units. */
 export const RFC_BENCH_SIZE = 4_000_000
 
@@ -600,14 +658,11 @@ export function measureUTF8Oracle(text: string): number | undefined {
 	}, 0)
 }
 
-/** Measures hex text a digit pair at a time, the walk `measureHex` shipped in codec 0.0.12. */
+/** Measures hex text a digit at a time, the walk `measureHex` shipped in codec 0.0.14. */
 export function measureHexOracle(text: string): number | undefined {
 	if (text.length % 2 !== 0) return undefined
-	for (const position of Array.from({ length: text.length / 2 }).keys()) {
-		const index = position * 2
-		const high = HEX_NIBBLES[text.charAt(index)]
-		const low = HEX_NIBBLES[text.charAt(index + 1)]
-		if (high === undefined || low === undefined) return undefined
+	for (let index = 0; index < text.length; index++) {
+		if (HEX_NIBBLES[text.charAt(index)] === undefined) return undefined
 	}
 	return text.length / 2
 }
@@ -689,12 +744,11 @@ export function measureBase64URLOracle(text: string): number | undefined {
 	return measureBase64Oracle(remainder === 0 ? standard : standard + '='.repeat(4 - remainder))
 }
 
-/** Measures Base64 text a group at a time, the walk `measureBase64` shipped in codec 0.0.12. */
+/** Measures Base64 text a group at a time, the walk `measureBase64` shipped in codec 0.0.14. */
 export function measureBase64Oracle(text: string): number | undefined {
 	if (text.length % 4 !== 0) return undefined
 	const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0
-	for (const group of Array.from({ length: text.length / 4 }).keys()) {
-		const index = group * 4
+	for (let index = 0; index < text.length; index += 4) {
 		const tail = text.length - index === 4 ? padding : 0
 		const first = RFC_STANDARD_SEXTETS[text.charAt(index)]
 		const second = RFC_STANDARD_SEXTETS[text.charAt(index + 1)]
@@ -708,12 +762,14 @@ export function measureBase64Oracle(text: string): number | undefined {
 	return (text.length / 4) * 3 - padding
 }
 
-/** Encodes bytes as hex through an iterator chain, the walk `encodeHex` shipped in codec 0.0.12. */
+/** Encodes bytes as hex a byte at a time, the walk `encodeHex` shipped in codec 0.0.14. */
 export function encodeHexOracle(bytes: Uint8Array): string {
-	return Iterator.from(bytes)
-		.map((byte) => HEX_ALPHABET.charAt((byte >> 4) & 0x0f) + HEX_ALPHABET.charAt(byte & 0x0f))
-		.toArray()
-		.join('')
+	let text = ''
+	for (let index = 0; index < bytes.length; index++) {
+		const byte = bytes[index] ?? 0
+		text += HEX_ALPHABET.charAt(byte >> 4) + HEX_ALPHABET.charAt(byte & 0x0f)
+	}
+	return text
 }
 
 /**

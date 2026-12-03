@@ -117,13 +117,26 @@ export const WINDOWS_1252_BYTES: Readonly<Record<string, number>> = Object.freez
 export const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 /**
- * Holds the host's UTF-8 encoder, which `encodeUTF8` delegates to after refusing ill-formed text.
+ * Holds the host's UTF-8 encoder, which `encodeUTF8` delegates to for a well-formed text longer than
+ * {@link UTF8_ENCODE_LIMIT} code units.
  *
  * @remarks
  * `TextEncoder` writes U+FFFD for a lone surrogate, so the caller refuses ill-formed text first. Each
  * call answers a view at byte offset 0 over a buffer of exactly its length.
  */
 export const UTF8_ENCODER = new TextEncoder()
+
+/**
+ * Holds the longest text, in code units, that `encodeUTF8` encodes by its own walk rather than
+ * through {@link UTF8_ENCODER}.
+ *
+ * @remarks
+ * The fresh-process probe `tmp/probes/u5/fresh.ts` read it on 2026-12-03 on Node 22.23.4, 6 rounds
+ * on the sequence fill (`tmp/lane/cu5-fresh-e.journal` and `tmp/lane/cu5-fresh-e2.journal`): the
+ * walk reads 1.29 times the host encoder's speed at 43 code units, beyond the spread of 0.28, and
+ * within the spread at every length from 44 to 128.
+ */
+export const UTF8_ENCODE_LIMIT = 43
 
 // === UTF-16LE
 
