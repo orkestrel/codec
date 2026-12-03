@@ -45,8 +45,10 @@ The design round ran 2026-12-03 on `tmp/units/design-brief.md` (lanes `codec-sub
 
 ### Design rulings
 
-- Tables: no sentinel. U0 reads two admitted forms against the probe's `Int8Array` tables: a frozen `Readonly<Record<number, number>>` keyed by code unit with only the alphabet's entries written out, and a frozen `ReadonlyArray<number | undefined>` through the alphabet's highest code. The record wins if it clears the P1 and P3 factors; the array is the fallback; if neither clears, the table form returns to the user.
-- Names: `BASE64_URL_ALPHABET`, `BASE64_URL_LOOKUP`, `UTF8_ENCODER`, `UTF16LE_DECODER`, and `WINDOWS_1252_BYTES` in `src/core/constants.ts`, internal, and listed in `tests/guides.test.ts` `INTERNAL`. `BASE64_LOOKUP` and `HEX_LOOKUP` keep their names under the code-unit key.
+- Tables: none. Each decode, measure, and guard walk classifies its code unit by ASCII ranges inline (candidate d in `tmp/probes/forms.ts`): `A`–`Z`, `a`–`z`, `0`–`9`, and the two alphabet characters for Base64, `0`–`9` and `a`–`f` for hex, and any other code refuses with an early `return undefined`. No lookup table and no sentinel. U0 read the record and the array under the P1 and P3 factors (8.5× and 9.1× on `decodeBase64`) and the range classification over them (§ State).
+- Names: `BASE64_URL_ALPHABET`, `UTF8_ENCODER`, `UTF16LE_DECODER`, and `WINDOWS_1252_BYTES` in `src/core/constants.ts`, internal, and listed in `tests/guides.test.ts` `INTERNAL`. `BASE64_LOOKUP` and `HEX_LOOKUP` are removed from `constants.ts` and `INTERNAL`, and `BASE64_URL_LOOKUP` is not added. P2's "`BASE64_URL_LOOKUP`" and P1 and P3's "lookup keyed by code unit" read as this range classification.
+- Reads: `?? 0` stays the typed-array read form; U0 read it at 21.5× and 26.1× against the non-null assertion's 23.0× and 23.4× (`tmp/lane/u0-reads.journal`).
+- Decode route for P5 and P6: the widening into little-endian pairs through `UTF16LE_DECODER` stands, and the chunked `String.fromCharCode` fallback is not taken (§ State).
 - Every walk takes the § Bindings counted form, writes a typed array its function creates once per index in order, reads typed arrays with `?? 0`, and refuses with an early `return undefined`.
 - Inline duplication stays: a shared walk in `helpers.ts` would reach the barrel, and § Bounds refuses an added face.
 - `String.fromCharCode` stays out of source unless U0 sends P5 to its fallback; `apply` is refused (`strictBindCallApply` needs an `as`), and spread runs only over an owned array.
@@ -119,7 +121,13 @@ None recorded.
 
 - 5de538a adopts scaffold 0.0.154 and test 0.0.54; the release chain passes on that tree (`tmp/units/adopt-chain`).
 - Census and floors read 2026-12-03 on the 5de538a build.
-- The design round ran 2026-12-03 and is reconciled in § Claims. Next action: dispatch U0.
+- The design round ran 2026-12-03 and is reconciled in § Claims.
+- U0 read 2026-12-03 on Node 22.23.4 against `tmp/baseline/5de538a`, every arm agreeing with the baseline on its whole sample:
+  - Tables at 4,000,000 (`tmp/lane/u0-tables-2.journal`): range classification reads 17.9× on `decodeBase64` (bar 15×), 17.9× on `measureBase64` (bar 13×), and 2.5× on `decodeHex` (bar 2×); the record reads 8.5×, 8.8×, and 1.2×, and the array 9.1×, 8.9×, and 1.1×.
+  - Routes at 4,000,000 (`tmp/lane/u0-routes.journal`): widening reads 17.5× on `decodeLatin1` (bar 10×) and 11.0× on `decodeWindows1252` (bar 4×); the chunked spread reads 3.0× and 1.9×.
+  - Short input (`tmp/lane/u0-short-rerun-2.journal`): range classification reads 0.09× to 0.12× of the baseline per call on 16- to 48-byte `decodeBase64` and `decodeBase64URL`; `encodeBase64` 0.11×, `decodeUTF16LE` 0.19×, and `encodeUTF8` 0.21× to 0.92× (spread 12.8% at 0.92×). The 64-character widening rows read 0.22× and 0.67× at spreads of 143.9% and 47.0%; U4 reads them again.
+  - The published 0.0.14 tarball's `dist` equals the baseline copy byte for byte.
+- Next action: dispatch U1 and U2 in parallel worktrees.
 
 ## Sequence
 
