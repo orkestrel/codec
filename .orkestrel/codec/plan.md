@@ -141,7 +141,10 @@ None recorded.
   - Ruling on short rows: one identical-side plan does not bound a call of about 1 µs. A short row's spread is the widest identical-side change and deviation over repeated identical-side plans, repeated until another plan does not widen it, and the compared row reports its median factor over the same count of compared plans.
   - `decodeWindows1252` short reads 0.49 to 0.77 of its walk in four readings (U0, U2, `cand-8`, `cand-8-sequence`), past the widest identical-side change read so far. When the verifier's reading confirms the miss, a unit routes short input to the 0.0.14 walk at the measured crossover, per `methods.md` § Revert a speed-only change that misses its own acceptance.
   - Process: the builder ran `python3 -V` once, ran wait loops outside the lane, and left three polling loops and a queued lane run alive; the Orchestrator stopped them.
-- Next action: the U4 builder amends the instrument to the two rulings and meets criterion 2; a `verifier` then runs the full reading on every face, both classes, and both fills.
+- Accepted: the U4 instrument, `tmp/probes/bar/` (`face.ts`, `plans.ts`, `run.ts`), amended to both rulings. Its identical-side smoke over `decodeBase64`, `encodeLatin1`, and `decodeWindows1252` reads all eight rows within their spreads, the short rows over 2 to 4 repeated plans (`tmp/probes/bar/smoke-aa/report.md`). The candidate run on 892f6d7 reads `decodeBase64` long 16.38× on the golden-ratio fill (bar 15×) and 9.03× on random bytes, `encodeLatin1` long 5.26× (bar 4×), and `decodeWindows1252` long 11.87× (bar 4×); `decodeWindows1252` short reads 0.4937 at a spread of 0.146 and misses the no-slower rule (`tmp/probes/bar/cand-8/report.md`).
+  - Ruling: the full reading runs before any fix, because each face that calls `UTF8_DECODER`, `UTF8_ENCODER`, or `UTF16LE_DECODER` carries a host call on short input; one unit then repairs every short-input miss the reading finds.
+  - Process: the builder left one queued lane ticket at its report; the Orchestrator stopped it.
+- Next action: a `verifier` runs the full reading from `tmp/units/u4-reading-brief.md` on f96d15e.
 
 ## Sequence
 
