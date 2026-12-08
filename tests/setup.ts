@@ -1,3 +1,4 @@
+import { seededRandom } from '@orkestrel/contract'
 import { BOM, encodeBase64, encodeBase64URL, encodeHex } from '@src/core'
 import { HEX_ALPHABET, WINDOWS_1252_HIGH } from '../src/core/constants.js'
 
@@ -12,24 +13,6 @@ export function buildCodecTexts(characters: readonly string[], width: number): r
 		return parts.map((_part, position) => parts.slice(0, position + 1).join(''))
 	})
 	return [...new Set(['', ...words.flat()])]
-}
-
-/**
- * Draws a xorshift32 stream from a seed, each draw an unsigned 32-bit integer.
- *
- * The stream is a pure function of the seed, so a population drawn from it is identical on every
- * host and every run, which `Math.random` cannot promise.
- */
-export function buildDraws(seed: number, count: number): readonly number[] {
-	const draws = new Uint32Array(count)
-	let state = seed
-	for (let index = 0; index < count; index++) {
-		const left = state ^ (state << 13)
-		const right = left ^ (left >>> 17)
-		state = (right ^ (right << 5)) >>> 0
-		draws[index] = state
-	}
-	return Array.from(draws)
 }
 
 /** Transcribes the RFC 4648 §4 alphabet from the specification. */
@@ -255,9 +238,9 @@ export const SWEEP: readonly string[] = buildCodecTexts(SWEEP_CHARACTERS, 4)
 // one is a canonical encoding of an octet prefix carrying exactly one substitution, insertion, or
 // truncation, so a refusal lands deep inside a text whose prefix is admissible.
 //
-// The generator is a written-out xorshift32 over a constant seed rather than `Math.random`, so the
-// population is identical on every host and every run. The draws are produced first and consumed
-// second, which keeps the state advance in one place.
+// The draws come from `@orkestrel/contract`'s `seededRandom` over a constant seed rather than
+// `Math.random`, so the population is identical on every host and every run. The draws are produced
+// first and consumed second, which keeps the state advance in one place.
 
 /** The characters a mutant can carry: both Base64 alphabets, the pad, uppercase hex, and foreigners. */
 const MUTANT_CHARACTERS = 'AQaqBh09fF+/-_= \n*x'
@@ -265,11 +248,14 @@ const MUTANT_CHARACTERS = 'AQaqBh09fF+/-_= \n*x'
 const MUTANT_PREFIX = 24
 /** The mutants drawn per base encoding. */
 const MUTANT_ROUNDS = 8
-/** The xorshift32 seed, constant so the population never moves. */
+/** Holds the `seededRandom` seed, constant so the population never moves. */
 const MUTANT_SEED = 0x1252c0de
 
 // The draws per mutant are the mutation, the position, and the character, over every base.
-const MUTANT_DRAWS = buildDraws(MUTANT_SEED, MUTANT_PREFIX * 3 * MUTANT_ROUNDS * 3)
+const MUTANT_DRAWS = Array.from(
+	{ length: MUTANT_PREFIX * 3 * MUTANT_ROUNDS * 3 },
+	seededRandom(MUTANT_SEED),
+)
 
 const MUTANT_BASES = Array.from({ length: MUTANT_PREFIX }, (_, index) => {
 	const bytes = OCTETS.slice(0, index + 1)
@@ -277,10 +263,10 @@ const MUTANT_BASES = Array.from({ length: MUTANT_PREFIX }, (_, index) => {
 		base,
 		...Array.from({ length: MUTANT_ROUNDS }, (_draw, round) => {
 			const cursor = ((index * 3 + face) * MUTANT_ROUNDS + round) * 3
-			const mutation = (MUTANT_DRAWS[cursor] ?? 0) % 3
-			const position = (MUTANT_DRAWS[cursor + 1] ?? 0) % base.length
+			const mutation = Math.floor((MUTANT_DRAWS[cursor] ?? 0) * 3)
+			const position = Math.floor((MUTANT_DRAWS[cursor + 1] ?? 0) * base.length)
 			const character = MUTANT_CHARACTERS.charAt(
-				(MUTANT_DRAWS[cursor + 2] ?? 0) % MUTANT_CHARACTERS.length,
+				Math.floor((MUTANT_DRAWS[cursor + 2] ?? 0) * MUTANT_CHARACTERS.length),
 			)
 			return mutation === 0
 				? base.slice(0, position) + character + base.slice(position + 1)
@@ -1120,13 +1106,14 @@ export function drawCodePoint(selector: number, value: number): number {
  * UTF8_BOM_PERIOD-th one opening with a BOM.
  */
 export function buildUTF8Texts(seed: number, count: number): readonly string[] {
-	const stride = 1 + UTF8_TEXT_LIMIT * 2
-	const draws = buildDraws(seed, count * stride)
+	const random = seededRandom(seed)
 	return Array.from({ length: count }, (_, index) => {
-		const cursor = index * stride
-		const length = (draws[cursor] ?? 0) % (UTF8_TEXT_LIMIT + 1)
-		const points = Array.from({ length }, (_point, position) =>
-			drawCodePoint(draws[cursor + 1 + position * 2] ?? 0, draws[cursor + 2 + position * 2] ?? 0),
+		const length = Math.floor(random() * (UTF8_TEXT_LIMIT + 1))
+		const points = Array.from({ length }, () =>
+			drawCodePoint(
+				Math.floor(random() * (UTF8_BANDS.length + 1)),
+				Math.floor(random() * 0x1_0000_0000),
+			),
 		)
 		const text = String.fromCodePoint(...points)
 		return index % UTF8_BOM_PERIOD === 0 ? `${BOM}${text}` : text
@@ -1167,21 +1154,20 @@ export function buildUTF8Mutants(
 	seed: number,
 	rounds: number,
 ): ReadonlyArray<Uint8Array<ArrayBuffer>> {
-	const draws = buildDraws(seed, texts.length * rounds * 4)
-	return texts.flatMap((text, index) => {
+	const random = seededRandom(seed)
+	return texts.flatMap((text) => {
 		const base = UTF8_ENCODER.encode(text)
 		return [
 			base,
-			...Array.from({ length: rounds }, (_, round) => {
-				const cursor = (index * rounds + round) * 4
-				return mutateBytes(
+			...Array.from({ length: rounds }, () =>
+				mutateBytes(
 					base,
-					draws[cursor] ?? 0,
-					draws[cursor + 1] ?? 0,
-					draws[cursor + 2] ?? 0,
-					draws[cursor + 3] ?? 0,
-				)
-			}),
+					Math.floor(random() * 4),
+					Math.floor(random() * 0x1_0000_0000),
+					Math.floor(random() * 2),
+					Math.floor(random() * 0x1_0000_0000),
+				),
+			),
 		]
 	})
 }
@@ -1192,16 +1178,10 @@ export function buildRandomBytes(
 	count: number,
 	limit: number,
 ): ReadonlyArray<Uint8Array<ArrayBuffer>> {
-	const stride = limit
-	const draws = buildDraws(seed, count * stride)
-	return Array.from({ length: count }, (_, index) => {
-		const cursor = index * stride
-		const length = (draws[cursor] ?? 0) % limit
-		return Uint8Array.from(
-			{ length },
-			(_byte, position) => (draws[cursor + 1 + position] ?? 0) & 0xff,
-		)
-	})
+	const random = seededRandom(seed)
+	return Array.from({ length: count }, () =>
+		Uint8Array.from({ length: Math.floor(random() * limit) }, () => Math.floor(random() * 256)),
+	)
 }
 
 /** Carries the well-formed texts the seeded UTF-8 sweeps draw. */
@@ -1253,24 +1233,23 @@ export function buildUTF16LEMutants(
 	seed: number,
 	rounds: number,
 ): ReadonlyArray<Uint8Array<ArrayBuffer>> {
-	const draws = buildDraws(seed, texts.length * rounds * 4)
-	return texts.flatMap((text, index) => {
+	const random = seededRandom(seed)
+	return texts.flatMap((text) => {
 		const base = Uint8Array.from(
 			{ length: text.length * 2 },
 			(_byte, position) => (text.charCodeAt(position >> 1) >> ((position & 1) * 8)) & 0xff,
 		)
 		return [
 			base,
-			...Array.from({ length: rounds }, (_, round) => {
-				const cursor = (index * rounds + round) * 4
-				return mutateUnits(
+			...Array.from({ length: rounds }, () =>
+				mutateUnits(
 					base,
-					draws[cursor] ?? 0,
-					draws[cursor + 1] ?? 0,
-					draws[cursor + 2] ?? 0,
-					draws[cursor + 3] ?? 0,
-				)
-			}),
+					Math.floor(random() * 3),
+					Math.floor(random() * 0x1_0000_0000),
+					Math.floor(random() * 2),
+					Math.floor(random() * 0x1_0000_0000),
+				),
+			),
 		]
 	})
 }
@@ -1454,9 +1433,13 @@ export function drawBenchRun(kind: number, length: number, start: number): strin
 
 /** Draws the mixed bench text: `runs` seeded runs, joined. */
 export function buildBenchText(runs: number, seed: number): string {
-	const draws = buildDraws(seed, runs * 3)
-	return Array.from({ length: runs }, (_, index) =>
-		drawBenchRun(draws[index * 3] ?? 0, draws[index * 3 + 1] ?? 0, draws[index * 3 + 2] ?? 0),
+	const random = seededRandom(seed)
+	return Array.from({ length: runs }, () =>
+		drawBenchRun(
+			Math.floor(random() * 100),
+			Math.floor(random() * 0x1_0000_0000),
+			Math.floor(random() * 0x1_0000_0000),
+		),
 	).join('')
 }
 
@@ -1480,7 +1463,8 @@ export function drawDefinedByte(draw: number): number {
 
 /** Draws `length` seeded bytes, none an undefined Windows-1252 slot, so every charset face admits them. */
 export function buildCharsetBytes(length: number, seed: number): Uint8Array<ArrayBuffer> {
-	return Uint8Array.from(buildDraws(seed, length), drawDefinedByte)
+	const random = seededRandom(seed)
+	return Uint8Array.from({ length }, () => drawDefinedByte(Math.floor(random() * 0x1_0000_0000)))
 }
 
 /** Draws `count` seeded buffers of 8 to 64 bytes, none an undefined Windows-1252 slot. */
@@ -1488,27 +1472,24 @@ export function buildShortBytes(
 	count: number,
 	seed: number,
 ): ReadonlyArray<Uint8Array<ArrayBuffer>> {
-	const stride = 65
-	const draws = buildDraws(seed, count * stride)
-	return Array.from({ length: count }, (_, index) => {
-		const cursor = index * stride
-		const length = 8 + ((draws[cursor] ?? 0) % 57)
-		return Uint8Array.from({ length }, (_byte, position) =>
-			drawDefinedByte(draws[cursor + 1 + position] ?? 0),
-		)
+	const random = seededRandom(seed)
+	return Array.from({ length: count }, () => {
+		const length = 8 + Math.floor(random() * 57)
+		return Uint8Array.from({ length }, () => drawDefinedByte(Math.floor(random() * 0x1_0000_0000)))
 	})
 }
 
 /** Draws short bench texts of 1 to 23 characters: 7 in 10 ASCII, 2 in 10 2-byte, 1 in 10 3-byte. */
 export function buildBenchStrings(count: number, seed: number): readonly string[] {
-	const draws = buildDraws(seed, count * 3)
-	return Array.from({ length: count }, (_, index) => {
-		const mix = (draws[index * 3 + 1] ?? 0) % 10
+	const random = seededRandom(seed)
+	return Array.from({ length: count }, () => {
+		const length = 1 + Math.floor(random() * 23)
+		const mix = Math.floor(random() * 10)
 		const [low, high] = UTF8_BENCH_RANGES[mix < 7 ? 0 : mix < 9 ? 1 : 2] ?? [0x20, 0x7e]
-		const start = draws[index * 3 + 2] ?? 0
+		const start = Math.floor(random() * (high - low + 1))
 		return String.fromCodePoint(
 			...Array.from(
-				{ length: 1 + ((draws[index * 3] ?? 0) % 23) },
+				{ length },
 				(_character, position) => low + ((start + position * 5) % (high - low + 1)),
 			),
 		)

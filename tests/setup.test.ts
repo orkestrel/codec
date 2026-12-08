@@ -10,11 +10,11 @@ import {
 	RFC_BENCH_SIZE,
 	WINDOWS_1252_UNDEFINED,
 	buildCodecTexts,
-	buildDraws,
 	buildRandomBytes,
 	buildUTF16LEMutants,
 	buildUTF8Mutants,
 	buildUTF8Texts,
+	MEASURE_MUTANTS,
 	createEmptiedViews,
 	createShrinkingBytes,
 	createIteratedBytes,
@@ -335,9 +335,13 @@ describe('setup oracles', () => {
 })
 
 describe('setup generators', () => {
-	it('draws the published xorshift32 stream for seed 1', () => {
-		expect(buildDraws(1, 5)).toEqual([270369, 67634689, 2647435461, 307599695, 2398689233])
-		expect(buildDraws(1, 0)).toEqual([])
+	it('carries a deduplicated mutant population reaching past four characters', () => {
+		expect(MEASURE_MUTANTS.length).toBeGreaterThan(72)
+		expect(new Set(MEASURE_MUTANTS).size).toBe(MEASURE_MUTANTS.length)
+		expect(Math.max(...MEASURE_MUTANTS.map((text) => text.length))).toBeGreaterThan(4)
+		expect(MEASURE_MUTANTS).toContain('AA==')
+		expect(MEASURE_MUTANTS).toContain('AA')
+		expect(MEASURE_MUTANTS).toContain('00')
 	})
 
 	it('draws a code point inside the band the selector names, or a boundary point', () => {
