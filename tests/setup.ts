@@ -1,6 +1,12 @@
 import { seededRandom } from '@orkestrel/contract'
-import { BOM, encodeBase64, encodeBase64URL, encodeHex } from '@src/core'
-import { HEX_ALPHABET, WINDOWS_1252_HIGH } from '../src/core/constants.js'
+import {
+	BOM,
+	encodeBase64,
+	encodeBase64URL,
+	encodeHex,
+	HEX_ALPHABET,
+	WINDOWS_1252_HIGH,
+} from '@src/core'
 
 /** Builds the distinct prefixes of every fixed-width word in least-significant-digit order. */
 export function buildCodecTexts(characters: readonly string[], width: number): readonly string[] {

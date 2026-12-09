@@ -19,24 +19,8 @@ const GUIDE_SPEC = 'guides/codec.md'
 const MODULES: Readonly<Record<string, GuideModule>> = Object.freeze({
 	'@orkestrel/codec': 'src/core',
 })
-/**
- * Declarations deliberately kept out of the barrel, as `computeSymbolKey` strings: the alphabets,
- * the Base64 value tables, the Windows-1252 tables, and the host encoder and decoders the codings
- * read.
- */
-const INTERNAL: readonly string[] = Object.freeze([
-	'const BASE64_ALPHABET',
-	'const BASE64_URL_ALPHABET',
-	'const BASE64_URL_VALUES',
-	'const BASE64_VALUES',
-	'const HEX_ALPHABET',
-	'const UTF16LE_DECODER',
-	'const UTF8_DECODER',
-	'const UTF8_ENCODER',
-	'const UTF8_ENCODE_LIMIT',
-	'const WINDOWS_1252_BYTES',
-	'const WINDOWS_1252_HIGH',
-])
+/** Declarations deliberately kept out of the barrel, as `computeSymbolKey` strings. */
+const INTERNAL: readonly string[] = Object.freeze([])
 await new GuideCommand({
 	root: new URL('../', import.meta.url),
 	patterns: ['src/**/*.ts', 'tests/**/*.ts', 'guides/*.md', '*.md', 'package.json'],
@@ -64,6 +48,7 @@ await new GuideCommand({
 		encodeUTF8,
 		encodeUTF16LE,
 		encodeWindows1252,
+		HostCodec,
 		isBase64,
 		isBase64URL,
 		isHex,
@@ -157,6 +142,10 @@ await new GuideCommand({
 
 		it('keeps behavioral interfaces and implementing classes in parity', () => {
 			expect(report.methods.filter((finding) => finding.spec === entry.spec)).toEqual([])
+		})
+
+		it('keeps documented method groups aligned with declared behavioral types', () => {
+			expect(report.declarations.filter((finding) => finding.spec === entry.spec)).toEqual([])
 		})
 
 		// The equality gate: a `Summary` cell against its export's description paragraph, a
@@ -298,6 +287,15 @@ await new GuideCommand({
 			expect(measureUTF8('€')).toBe(3)
 			expect(measureUTF8('\u{10000}')).toBe(4)
 			expect(measureUTF8('\ud800')).toBeUndefined()
+		})
+
+		it('calls the host codec directly', () => {
+			const codec = new HostCodec()
+			expect(codec.decode(new Uint8Array([104, 105]))).toBe('hi')
+			expect(codec.decode(new Uint8Array([104, 0, 105, 0]), 'utf-16le')).toBe('hi')
+			expect(codec.decode(new Uint8Array([0xe2, 0x82]), 'utf-8')).toBeUndefined()
+			expect(codec.encode('hi')).toStrictEqual(new Uint8Array([104, 105]))
+			expect(codec.encode('\ud800')).toBeUndefined()
 		})
 		// The canonical-form ruling the guide states in prose. A sentence about behaviour passes every
 		// parity assertion whether or not it is true, so the sentence is bound here and then driven:

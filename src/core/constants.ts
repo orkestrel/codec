@@ -130,29 +130,8 @@ export const WINDOWS_1252_BYTES: Readonly<Record<string, number>> = Object.freez
 // === UTF-8
 
 /**
- * Holds the host's strict UTF-8 decoder, which `decodeUTF8` delegates to and `encodeBase64`,
- * `encodeBase64URL`, and `encodeHex` hand their ASCII codes.
- *
- * @remarks
- * `fatal` makes the decoder throw on every byte sequence RFC 3629 refuses, and `ignoreBOM` keeps a
- * leading EF BB BF as U+FEFF where the default strips it. A call without the `stream` option starts
- * from a fresh state, so a refusal leaves nothing behind for the next call.
- */
-export const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
-
-/**
- * Holds the host's UTF-8 encoder, which `encodeUTF8` delegates to for a well-formed text longer than
- * {@link UTF8_ENCODE_LIMIT} code units.
- *
- * @remarks
- * `TextEncoder` writes U+FFFD for a lone surrogate, so the caller refuses ill-formed text first. Each
- * call answers a view at byte offset 0 over a buffer of exactly its length.
- */
-export const UTF8_ENCODER = new TextEncoder()
-
-/**
  * Holds the longest text, in code units, that `encodeUTF8` encodes by its own walk rather than
- * through {@link UTF8_ENCODER}.
+ * through the `HostCodec` class.
  *
  * @remarks
  * The fresh-process probe `tmp/probes/u5/fresh.ts` read it on 2026-12-03 on Node 22.23.4, 6 rounds
@@ -161,16 +140,3 @@ export const UTF8_ENCODER = new TextEncoder()
  * within the spread at 44 to 48, 56, 64, 96, and 128.
  */
 export const UTF8_ENCODE_LIMIT = 43
-
-// === UTF-16LE
-
-/**
- * Holds the host's strict UTF-16LE decoder, which `decodeUTF16LE` delegates to and which
- * `decodeLatin1` and `decodeWindows1252` read over the pairs they widen.
- *
- * @remarks
- * `fatal` makes the decoder throw on an unpaired surrogate, and `ignoreBOM` keeps a leading FF FE as
- * U+FEFF where the default strips it. A call without the `stream` option starts from a fresh state,
- * so a refusal leaves nothing behind for the next call.
- */
-export const UTF16LE_DECODER = new TextDecoder('utf-16le', { fatal: true, ignoreBOM: true })

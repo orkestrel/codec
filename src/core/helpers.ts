@@ -4,13 +4,11 @@ import {
 	BASE64_URL_VALUES,
 	BASE64_VALUES,
 	HEX_ALPHABET,
-	UTF16LE_DECODER,
-	UTF8_DECODER,
 	UTF8_ENCODE_LIMIT,
-	UTF8_ENCODER,
 	WINDOWS_1252_BYTES,
 	WINDOWS_1252_HIGH,
 } from './constants.js'
+import { HostCodec } from './HostCodec.js'
 
 // === The RFC 4648 codings
 //
@@ -57,7 +55,7 @@ export function encodeBase64(bytes: Uint8Array): string {
 		codes[cursor + 2] = rest === 2 ? alphabet.charCodeAt((value >> 6) & 0x3f) : 0x3d
 		codes[cursor + 3] = 0x3d
 	}
-	return UTF8_DECODER.decode(codes)
+	return new HostCodec().decode(codes, 'utf-8') ?? ''
 }
 
 /**
@@ -161,7 +159,7 @@ export function encodeBase64URL(bytes: Uint8Array): string {
 		codes[cursor + 1] = alphabet.charCodeAt((value >> 12) & 0x3f)
 		if (rest === 2) codes[cursor + 2] = alphabet.charCodeAt((value >> 6) & 0x3f)
 	}
-	return UTF8_DECODER.decode(codes)
+	return new HostCodec().decode(codes, 'utf-8') ?? ''
 }
 
 /**
@@ -249,7 +247,7 @@ export function encodeHex(bytes: Uint8Array): string {
 		codes[index * 2] = alphabet.charCodeAt(byte >> 4)
 		codes[index * 2 + 1] = alphabet.charCodeAt(byte & 0x0f)
 	}
-	return UTF8_DECODER.decode(codes)
+	return new HostCodec().decode(codes, 'utf-8') ?? ''
 }
 
 /**
@@ -480,14 +478,23 @@ export function measureUTF8(text: string): number | undefined {
  * ```
  */
 export function encodeUTF8(text: string): Uint8Array<ArrayBuffer> | undefined {
-	if (!text.isWellFormed()) return undefined
 	const length = text.length
-	if (length > UTF8_ENCODE_LIMIT) return UTF8_ENCODER.encode(text)
+	if (length > UTF8_ENCODE_LIMIT) return new HostCodec().encode(text)
 	// A surrogate unit counts 2 bytes, so a pair counts the 4 its code point takes.
 	let size = 0
 	for (let index = 0; index < length; index++) {
 		const unit = text.charCodeAt(index)
-		size += unit < 0x80 ? 1 : unit < 0x800 || (unit >= 0xd800 && unit <= 0xdfff) ? 2 : 3
+		if (unit >= 0xd800 && unit <= 0xdbff) {
+			const next = index + 1 < length ? text.charCodeAt(index + 1) : 0
+			if (next < 0xdc00 || next > 0xdfff) return undefined
+			size += 2
+		} else if (unit >= 0xdc00 && unit <= 0xdfff) {
+			const prev = index > 0 ? text.charCodeAt(index - 1) : 0
+			if (prev < 0xd800 || prev > 0xdbff) return undefined
+			size += 2
+		} else {
+			size += unit < 0x80 ? 1 : unit < 0x800 ? 2 : 3
+		}
 	}
 	const bytes = new Uint8Array(size)
 	let offset = 0
@@ -538,15 +545,7 @@ export function encodeUTF8(text: string): Uint8Array<ArrayBuffer> | undefined {
  * ```
  */
 export function decodeUTF8(bytes: Uint8Array): string | undefined {
-	if (bytes.length === 0) return ''
-	// Chromium 153 refuses a view over a shared or a resizable buffer (read 2026-11-20), so copy it.
-	const view =
-		bytes.buffer instanceof ArrayBuffer && !bytes.buffer.resizable ? bytes : new Uint8Array(bytes)
-	try {
-		return UTF8_DECODER.decode(view)
-	} catch {
-		return undefined
-	}
+	return new HostCodec().decode(bytes, 'utf-8')
 }
 
 // === The ISO-8859-1 coding
@@ -608,7 +607,7 @@ export function decodeLatin1(bytes: Uint8Array): string {
 	for (let index = 0; index < length; index++) {
 		pairs[index * 2] = bytes[index] ?? 0
 	}
-	return UTF16LE_DECODER.decode(pairs)
+	return new HostCodec().decode(pairs, 'utf-16le') ?? ''
 }
 
 // === The Windows-1252 coding
@@ -684,7 +683,7 @@ export function decodeWindows1252(bytes: Uint8Array): string | undefined {
 		pairs[index * 2] = point & 0xff
 		pairs[index * 2 + 1] = point >> 8
 	}
-	return UTF16LE_DECODER.decode(pairs)
+	return new HostCodec().decode(pairs, 'utf-16le')
 }
 
 // === The UTF-16LE coding
@@ -745,14 +744,5 @@ export function encodeUTF16LE(text: string): Uint8Array<ArrayBuffer> | undefined
  * ```
  */
 export function decodeUTF16LE(bytes: Uint8Array): string | undefined {
-	if (bytes.length % 2 !== 0) return undefined
-	if (bytes.length === 0) return ''
-	// A shared or resizable buffer is copied first, as `decodeUTF8` copies it.
-	const view =
-		bytes.buffer instanceof ArrayBuffer && !bytes.buffer.resizable ? bytes : new Uint8Array(bytes)
-	try {
-		return UTF16LE_DECODER.decode(view)
-	} catch {
-		return undefined
-	}
+	return new HostCodec().decode(bytes, 'utf-16le')
 }

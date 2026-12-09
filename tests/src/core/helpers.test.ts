@@ -27,12 +27,10 @@ import {
 	measureBase64URL,
 	measureHex,
 	measureUTF8,
-} from '@src/core'
-import {
 	UTF8_ENCODE_LIMIT,
 	WINDOWS_1252_BYTES,
 	WINDOWS_1252_HIGH,
-} from '../../../src/core/constants.js'
+} from '@src/core'
 import {
 	decodeLatin1Oracle,
 	decodeUTF8Oracle,
