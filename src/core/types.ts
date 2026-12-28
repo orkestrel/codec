@@ -37,3 +37,52 @@ export interface HostCodecInterface {
 	 */
 	encode(text: string): Uint8Array<ArrayBuffer> | undefined
 }
+
+/**
+ * Describes one content-defined slice produced by a Gear hash cut boundary.
+ */
+export interface ContentChunk {
+	/** Zero-based byte offset where this chunk starts in the input stream. */
+	readonly offset: number
+	/** Byte length of this chunk, always positive for emitted chunks. */
+	readonly length: number
+	/** Unsigned 32-bit FNV-1a content digest computed over the chunk bytes. */
+	readonly hash: number
+}
+
+/**
+ * Configures byte-size bounds for FastCDC Gear content-defined chunk splits.
+ */
+export interface ContentChunkerOptions {
+	/** Minimum byte length before cut evaluation starts. Defaults to `2048`. */
+	readonly minSize?: number
+	/** Target average byte length separating strict and loose Gear masks. Defaults to `8192`. */
+	readonly avgSize?: number
+	/** Maximum byte length forcing a deterministic chunk cut. Defaults to `32768`. */
+	readonly maxSize?: number
+}
+
+/**
+ * Splits byte streams into deterministic content-defined chunks across incremental writes.
+ */
+export interface ContentChunkerInterface {
+	/** Minimum byte length before cut evaluation starts. */
+	readonly minSize: number
+	/** Target average byte length separating strict and loose Gear masks. */
+	readonly avgSize: number
+	/** Maximum byte length forcing a deterministic chunk cut. */
+	readonly maxSize: number
+	/**
+	 * Feeds bytes into the chunker and returns every chunk completed by this call.
+	 *
+	 * @param bytes - Input byte slice to append to the active chunk state.
+	 * @returns Ordered chunks completed during this write.
+	 */
+	push(bytes: Uint8Array): readonly ContentChunk[]
+	/**
+	 * Emits the final buffered tail chunk when non-empty and resets internal state for reuse.
+	 *
+	 * @returns A single tail chunk when bytes remain buffered, or an empty array.
+	 */
+	flush(): readonly ContentChunk[]
+}

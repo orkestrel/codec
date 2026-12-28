@@ -1,4 +1,10 @@
 import {
+	CONTENT_CHUNK_AVG_SIZE,
+	CONTENT_CHUNK_MAX_SIZE,
+	CONTENT_CHUNK_MIN_SIZE,
+} from './constants.js'
+import type { ContentChunkerOptions } from './types.js'
+import {
 	decodeBase64,
 	decodeBase64URL,
 	decodeHex,
@@ -7,7 +13,7 @@ import {
 	decodeWindows1252,
 	encodeLatin1,
 } from './helpers.js'
-import { isArrayBufferView, isString, isUint8Array } from '@orkestrel/contract'
+import { isArrayBufferView, isRecord, isString, isUint8Array } from '@orkestrel/contract'
 
 /**
  * Checks whether a value is canonical standard Base64 text — true for exactly the strings
@@ -169,4 +175,53 @@ export function isWindows1252(value: unknown): value is Uint8Array {
  */
 export function isUTF16LE(value: unknown): value is Uint8Array {
 	return isArrayBufferView(value) && isUint8Array(value) && decodeUTF16LE(value) !== undefined
+}
+
+/**
+ * Checks whether a value conforms to {@link ContentChunkerOptions} with positive safe-integer
+ * bounds ordered `minSize <= avgSize <= maxSize`.
+ *
+ * @param value - The value to test.
+ * @returns True if `value` is a valid options record; false otherwise.
+ *
+ * @example
+ * ```ts
+ * isContentChunkerOptions({ minSize: 512, avgSize: 2048, maxSize: 8192 }) // true
+ * isContentChunkerOptions({ minSize: 4096, maxSize: 1024 }) // false
+ * ```
+ */
+export function isContentChunkerOptions(value: unknown): value is ContentChunkerOptions {
+	if (!isRecord(value)) return false
+	try {
+		for (const key of Object.keys(value)) {
+			if (key !== 'minSize' && key !== 'avgSize' && key !== 'maxSize') return false
+		}
+		const minRaw: unknown = Reflect.get(value, 'minSize')
+		const avgRaw: unknown = Reflect.get(value, 'avgSize')
+		const maxRaw: unknown = Reflect.get(value, 'maxSize')
+		if (
+			minRaw !== undefined &&
+			(typeof minRaw !== 'number' || !Number.isSafeInteger(minRaw) || minRaw < 1)
+		) {
+			return false
+		}
+		if (
+			avgRaw !== undefined &&
+			(typeof avgRaw !== 'number' || !Number.isSafeInteger(avgRaw) || avgRaw < 1)
+		) {
+			return false
+		}
+		if (
+			maxRaw !== undefined &&
+			(typeof maxRaw !== 'number' || !Number.isSafeInteger(maxRaw) || maxRaw < 1)
+		) {
+			return false
+		}
+		const minSize = typeof minRaw === 'number' ? minRaw : CONTENT_CHUNK_MIN_SIZE
+		const avgSize = typeof avgRaw === 'number' ? avgRaw : CONTENT_CHUNK_AVG_SIZE
+		const maxSize = typeof maxRaw === 'number' ? maxRaw : CONTENT_CHUNK_MAX_SIZE
+		return minSize <= avgSize && avgSize <= maxSize
+	} catch {
+		return false
+	}
 }

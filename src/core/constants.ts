@@ -140,3 +140,42 @@ export const WINDOWS_1252_BYTES: Readonly<Record<string, number>> = Object.freez
  * within the spread at 44 to 48, 56, 64, 96, and 128.
  */
 export const UTF8_ENCODE_LIMIT = 43
+
+// === FastCDC Gear content-defined bounds
+
+/**
+ * Sets the default minimum chunk byte length before Gear cut evaluation begins.
+ */
+export const CONTENT_CHUNK_MIN_SIZE = 2048
+
+/**
+ * Sets the default target average chunk byte length separating strict and loose Gear masks.
+ */
+export const CONTENT_CHUNK_AVG_SIZE = 8192
+
+/**
+ * Sets the default maximum chunk byte length that forces a deterministic cut.
+ */
+export const CONTENT_CHUNK_MAX_SIZE = 32_768
+
+/**
+ * Holds the standard unsigned 32-bit FNV-1a offset basis used for chunk content digests.
+ */
+export const CONTENT_CHUNK_FNV_OFFSET = 0x811c9dc5
+
+/**
+ * Holds the standard unsigned 32-bit FNV-1a prime multiplier used for chunk content digests.
+ */
+export const CONTENT_CHUNK_FNV_PRIME = 0x01000193
+
+/**
+ * Holds the deterministic 256-entry unsigned 32-bit Gear hash lookup table indexed by byte value.
+ */
+export const CONTENT_CHUNK_GEAR_TABLE: Readonly<Uint32Array> = Uint32Array.from(
+	{ length: 256 },
+	(_item, byte) => {
+		const mixed = Math.imul((byte + 1) ^ 0x9e3779b9, 0x85ebca6b)
+		const folded = Math.imul(mixed ^ (mixed >>> 13), 0xc2b2ae35)
+		return (folded ^ (folded >>> 16)) >>> 0
+	},
+)

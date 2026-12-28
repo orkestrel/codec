@@ -1,13 +1,20 @@
+import type { OptionFault } from '@orkestrel/contract'
+import type { ContentChunk, ContentChunkerOptions } from './types.js'
+import { defaultOption, optionFaultToError, resolveOptionFields } from '@orkestrel/contract'
 import {
 	BASE64_ALPHABET,
 	BASE64_URL_ALPHABET,
 	BASE64_URL_VALUES,
 	BASE64_VALUES,
+	CONTENT_CHUNK_AVG_SIZE,
+	CONTENT_CHUNK_MAX_SIZE,
+	CONTENT_CHUNK_MIN_SIZE,
 	HEX_ALPHABET,
 	UTF8_ENCODE_LIMIT,
 	WINDOWS_1252_BYTES,
 	WINDOWS_1252_HIGH,
 } from './constants.js'
+import { ContentChunker } from './ContentChunker.js'
 import { HostCodec } from './HostCodec.js'
 
 // === The RFC 4648 codings
@@ -745,4 +752,107 @@ export function encodeUTF16LE(text: string): Uint8Array<ArrayBuffer> | undefined
  */
 export function decodeUTF16LE(bytes: Uint8Array): string | undefined {
 	return new HostCodec().decode(bytes, 'utf-16le')
+}
+
+// === FastCDC Gear content-defined chunk helpers
+
+/**
+ * Computes a high-bit unsigned 32-bit Gear hash mask with `bits` leading one bits.
+ *
+ * @param bits - Number of leading mask bits, clamped to the inclusive range `1..31`.
+ * @returns Unsigned 32-bit mask with the highest `bits` positions set.
+ *
+ * @example
+ * ```ts
+ * computeGearMask(4) // 0xf0000000
+ * ```
+ */
+export function computeGearMask(bits: number): number {
+	const clamped = Math.max(1, Math.min(31, Math.trunc(bits)))
+	return (0xffffffff << (32 - clamped)) >>> 0
+}
+
+/**
+ * Raises a `RangeError` describing an invalid FastCDC option fault.
+ *
+ * @param fault - The option fault produced by `@orkestrel/contract`.
+ * @throws {RangeError} Always thrown with the fault detail message.
+ *
+ * @example
+ * ```ts
+ * refuseChunkOption({ reason: 'record', path: [], received: 42 })
+ * ```
+ */
+export function refuseChunkOption(fault: OptionFault): never {
+	throw new RangeError(optionFaultToError(fault, 'ContentChunker').message)
+}
+
+/**
+ * Resolves and validates FastCDC chunk byte bounds ordered `1 <= minSize <= avgSize <= maxSize`.
+ *
+ * @param options - Optional chunk byte bounds to validate against defaults.
+ * @returns Resolved positive safe-integer `minSize`, `avgSize`, and `maxSize` bounds.
+ * @throws {RangeError} Thrown when any option is invalid or out of order.
+ *
+ * @example
+ * ```ts
+ * resolveChunkBounds({ minSize: 512, avgSize: 2048, maxSize: 8192 })
+ * // { minSize: 512, avgSize: 2048, maxSize: 8192 }
+ * ```
+ */
+export function resolveChunkBounds(options?: ContentChunkerOptions): {
+	readonly minSize: number
+	readonly avgSize: number
+	readonly maxSize: number
+} {
+	const resolved = resolveOptionFields(
+		options,
+		{
+			minSize: defaultOption(
+				(value: unknown): value is number =>
+					typeof value === 'number' && Number.isSafeInteger(value) && value >= 1,
+				CONTENT_CHUNK_MIN_SIZE,
+			),
+			avgSize: defaultOption(
+				(value: unknown): value is number =>
+					typeof value === 'number' && Number.isSafeInteger(value) && value >= 1,
+				CONTENT_CHUNK_AVG_SIZE,
+			),
+			maxSize: defaultOption(
+				(value: unknown): value is number =>
+					typeof value === 'number' && Number.isSafeInteger(value) && value >= 1,
+				CONTENT_CHUNK_MAX_SIZE,
+			),
+		},
+		{ refuse: refuseChunkOption },
+	)
+	if (resolved.minSize > resolved.avgSize || resolved.avgSize > resolved.maxSize) {
+		throw new RangeError(
+			`Chunk bounds must satisfy 1 <= minSize <= avgSize <= maxSize (got ${String(resolved.minSize)}, ${String(resolved.avgSize)}, ${String(resolved.maxSize)}).`,
+		)
+	}
+	return resolved
+}
+
+/**
+ * Splits a byte buffer into deterministic FastCDC content-defined chunks in one call.
+ *
+ * @param bytes - Input byte buffer to partition into content-defined chunks.
+ * @param options - Optional `minSize`, `avgSize`, and `maxSize` byte bounds.
+ * @returns Ordered chunks covering every byte in `bytes` exactly once.
+ * @throws {RangeError} Thrown when `options` are invalid or out of order.
+ *
+ * @example
+ * ```ts
+ * chunkBytes(new Uint8Array([1, 2, 3]), { minSize: 1, avgSize: 2, maxSize: 4 })
+ * ```
+ */
+export function chunkBytes(
+	bytes: Uint8Array,
+	options?: ContentChunkerOptions,
+): readonly ContentChunk[] {
+	const chunker = new ContentChunker(options)
+	const head = chunker.push(bytes)
+	const tail = chunker.flush()
+	return tail.length === 0 ? head : [...head, ...tail]
 }
